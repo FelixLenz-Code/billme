@@ -31,7 +31,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install virtual display for Electron
-        run: sudo apt-get update && sudo apt-get install -y xvfb
+        run: sudo apt-get update && sudo apt-get install -y xvfb libsecret-1-0
 
       - name: Run full E2E suite
         # Electron needs an X display; GitHub runners have none.
