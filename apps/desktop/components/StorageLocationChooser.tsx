@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Database, FolderInput, FolderOpen, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, ArchiveRestore, FolderInput, FolderOpen, RefreshCw } from 'lucide-react';
 import { Button } from '@billme/ui';
 import { ipc } from '../ipc/client';
 import type { StorageStatus } from '../hooks/useStorage';
+import { DatabaseSummary, formatBytes, formatDateTime } from './DatabaseSummary';
 
 type Inspection = Awaited<ReturnType<typeof ipc.storage.inspect>>;
 
@@ -15,9 +16,11 @@ type Phase =
 
 interface StorageLocationChooserProps {
   status: StorageStatus;
-  // Rendered next to "Anderen Ordner wählen…" while no new folder is picked
+  // Rendered next to "Ordner ändern…" while no new folder is picked
   // (the wizard uses it for "Diesen Ordner verwenden").
   idleActions?: React.ReactNode;
+  // When set, backups found in a picked folder can be restored into it.
+  onRestoreBackup?: (backupPath: string, targetDir: string) => void;
 }
 
 const PathBox: React.FC<{ label: string; path: string; tone?: 'default' | 'accent' }> = ({ label, path, tone = 'default' }) => (
@@ -31,9 +34,28 @@ const PathBox: React.FC<{ label: string; path: string; tone?: 'default' | 'accen
   </div>
 );
 
-export const StorageLocationChooser: React.FC<StorageLocationChooserProps> = ({ status, idleActions }) => {
+export const StorageLocationChooser: React.FC<StorageLocationChooserProps> = ({
+  status,
+  idleActions,
+  onRestoreBackup,
+}) => {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [error, setError] = useState<string | null>(null);
+  const [current, setCurrent] = useState<Inspection | null>(null);
+
+  // What the current data folder contains (shown under its path).
+  useEffect(() => {
+    let cancelled = false;
+    ipc.storage
+      .inspect({ path: status.dataDir })
+      .then((res) => {
+        if (!cancelled) setCurrent(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [status.dataDir]);
 
   const pickFolder = async () => {
     setError(null);
@@ -88,14 +110,21 @@ export const StorageLocationChooser: React.FC<StorageLocationChooserProps> = ({ 
 
   const inspection = phase.kind === 'candidate' || phase.kind === 'working' ? phase.inspection : null;
   const busy = phase.kind === 'inspecting' || phase.kind === 'working';
+  const foundDb = inspection?.database;
+  const canOpenFound = Boolean(inspection?.hasDatabase && foundDb?.isBillme);
 
   return (
     <div className="space-y-4">
-      <PathBox label="Aktueller Datenordner" path={status.dataDir} />
+      <div className="space-y-2">
+        <PathBox label="Aktueller Datenordner" path={status.dataDir} />
+        {current?.database && !inspection && (
+          <DatabaseSummary summary={current.database} title="Aktuelle Datenbank" />
+        )}
+      </div>
 
       {inspection && (
         <div className="space-y-3 rounded-2xl border border-black/10 bg-[#f4f4ef] p-4">
-          <PathBox label="Neuer Datenordner" path={inspection.targetDir} tone="accent" />
+          <PathBox label="Gewählter Ordner" path={inspection.targetDir} tone="accent" />
 
           {inspection.error ? (
             <p className="flex items-start gap-2 text-sm text-error">
@@ -106,26 +135,35 @@ export const StorageLocationChooser: React.FC<StorageLocationChooserProps> = ({ 
             <p className="text-sm text-muted">Das ist bereits der aktuelle Datenordner.</p>
           ) : inspection.hasDatabase ? (
             <div className="space-y-3">
-              <p className="flex items-start gap-2 text-sm text-foreground">
-                <Database className="mt-0.5 h-4 w-4 shrink-0" />
-                In diesem Ordner liegt bereits eine Billme-Datenbank. Billme kann sie öffnen.
-                Die Daten im aktuellen Ordner bleiben dann unverändert dort liegen.
-              </p>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Button onClick={() => void relocate(inspection, 'useExisting')} disabled={busy}>
-                  {phase.kind === 'working' ? 'Wechsle…' : 'Diese Datenbank öffnen'}
-                </Button>
-                <Button variant="secondary" onClick={() => setPhase({ kind: 'idle' })} disabled={busy}>
-                  Abbrechen
-                </Button>
-              </div>
+              <p className="text-sm font-semibold text-foreground">In diesem Ordner liegt bereits eine Datenbank:</p>
+              {foundDb && <DatabaseSummary summary={foundDb} title="Gefundene Datenbank" />}
+              {canOpenFound ? (
+                <>
+                  <p className="text-sm text-muted">
+                    Billme kann diese Datenbank öffnen. Die Daten im aktuellen Ordner bleiben dann unverändert dort
+                    liegen.
+                  </p>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button onClick={() => void relocate(inspection, 'useExisting')} disabled={busy}>
+                      {phase.kind === 'working' ? 'Wechsle…' : 'Diese Datenbank öffnen'}
+                    </Button>
+                    <Button variant="secondary" onClick={() => setPhase({ kind: 'idle' })} disabled={busy}>
+                      Abbrechen
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted">
+                  Diese Datei kann Billme nicht öffnen. Bitte einen anderen Ordner wählen.
+                </p>
+              )}
             </div>
           ) : (
             <div className="space-y-3">
               <p className="flex items-start gap-2 text-sm text-foreground">
                 <FolderInput className="mt-0.5 h-4 w-4 shrink-0" />
-                Billme kopiert Datenbank, Backups, Exporte und Logs in diesen Ordner, prüft die Kopie und
-                startet neu. Erst danach werden die alten Dateien gelöscht.
+                Hier liegt noch keine Billme-Datenbank. Billme kopiert Datenbank, Backups, Exporte und Logs in
+                diesen Ordner, prüft die Kopie und startet neu. Erst danach werden die alten Dateien gelöscht.
               </p>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button onClick={() => void relocate(inspection, 'move')} disabled={busy}>
@@ -135,6 +173,44 @@ export const StorageLocationChooser: React.FC<StorageLocationChooserProps> = ({ 
                   Abbrechen
                 </Button>
               </div>
+
+              {inspection.backups.length > 0 && (
+                <div className="space-y-2 border-t border-black/8 pt-3">
+                  <p className="text-sm font-semibold text-foreground">
+                    In diesem Ordner {inspection.backups.length === 1 ? 'liegt ein Backup' : `liegen ${inspection.backups.length} Backups`}:
+                  </p>
+                  <ul className="space-y-1.5">
+                    {inspection.backups.slice(0, 5).map((b) => (
+                      <li
+                        key={b.path}
+                        className="flex flex-col gap-2 rounded-xl bg-white px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-mono text-xs text-foreground" title={b.path}>
+                            {b.name}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {formatDateTime(b.modifiedAt)} · {formatBytes(b.sizeBytes)}
+                          </p>
+                        </div>
+                        {onRestoreBackup && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => onRestoreBackup(b.path, inspection.targetDir)}
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <ArchiveRestore className="h-3.5 w-3.5" />
+                              Hier wiederherstellen…
+                            </span>
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
         </div>

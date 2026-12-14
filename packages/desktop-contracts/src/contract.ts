@@ -480,6 +480,27 @@ const storageStatusSchema = z.object({
 const storageInspectArgsSchema = z.object({
   path: z.string().min(1),
 });
+// What a Billme database (live DB or backup file) contains.
+const storageDatabaseSummarySchema = z.object({
+  path: z.string(),
+  sizeBytes: z.number(),
+  modifiedAt: z.string(),
+  // false: readable SQLite file but not a Billme database (or unreadable).
+  isBillme: z.boolean(),
+  companyName: z.string().nullable(),
+  clients: z.number().int(),
+  invoices: z.number().int(),
+  offers: z.number().int(),
+  // Last audit log entry (last change made in Billme), if any.
+  lastActivity: z.string().nullable(),
+  error: z.string().optional(),
+});
+const storageBackupFileSchema = z.object({
+  path: z.string(),
+  name: z.string(),
+  sizeBytes: z.number(),
+  modifiedAt: z.string(),
+});
 const storageInspectResultSchema = z.object({
   // Folder the data would actually live in (may be a "Billme" subfolder of the
   // picked folder when that one already contains unrelated files).
@@ -487,7 +508,20 @@ const storageInspectResultSchema = z.object({
   isCurrent: z.boolean(),
   writable: z.boolean(),
   hasDatabase: z.boolean(),
+  // Details of the database in targetDir (only when hasDatabase).
+  database: storageDatabaseSummarySchema.optional(),
+  // Backup files found in the folder and its backups/ subfolder, newest first.
+  backups: z.array(storageBackupFileSchema).default([]),
   error: z.string().optional(),
+});
+const storageInspectBackupArgsSchema = z.object({
+  path: z.string().min(1),
+});
+const storageRestoreBackupArgsSchema = z.object({
+  backupPath: z.string().min(1),
+  // Data folder to restore into; omitted = current data folder (its database
+  // is replaced, a safety copy is kept in backups/).
+  targetPath: z.string().min(1).optional(),
 });
 const storageRelocateArgsSchema = z.object({
   path: z.string().min(1),
@@ -1000,6 +1034,16 @@ export const ipcRoutes = {
   'storage:relocate': {
     channel: 'storage:relocate',
     args: storageRelocateArgsSchema,
+    result: storageRelocateResultSchema,
+  },
+  'storage:inspectBackup': {
+    channel: 'storage:inspect-backup',
+    args: storageInspectBackupArgsSchema,
+    result: storageDatabaseSummarySchema,
+  },
+  'storage:restoreBackup': {
+    channel: 'storage:restore-backup',
+    args: storageRestoreBackupArgsSchema,
     result: storageRelocateResultSchema,
   },
   'storage:openDataDir': {

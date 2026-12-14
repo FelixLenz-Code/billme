@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { HardDrive, Lock, ShieldCheck } from 'lucide-react';
 import { Button } from '@billme/ui';
 import { StorageLocationChooser } from './StorageLocationChooser';
+import { BackupRestorePanel, type RestoreRequest } from './BackupRestorePanel';
 import { useKeepCurrentStorageMutation, type StorageStatus } from '../hooks/useStorage';
 
 interface StorageSetupWizardProps {
@@ -14,9 +15,11 @@ interface StorageSetupWizardProps {
 // fresh installs and for existing installations after the update.
 export const StorageSetupWizard: React.FC<StorageSetupWizardProps> = ({ status, businessStepFollows }) => {
   const keepCurrent = useKeepCurrentStorageMutation();
+  const [restoreRequest, setRestoreRequest] = useState<RestoreRequest | null>(null);
+  const restoreRef = useRef<HTMLElement | null>(null);
 
   const steps = [
-    { label: 'Speicherort', description: 'Wo Kunden, Dokumente und Backups liegen' },
+    { label: 'Speicherort', description: 'Wo Kunden, Dokumente und Backups liegen – oder Backup wiederherstellen' },
     ...(businessStepFollows
       ? [{ label: 'Firmendaten', description: 'Firmenkopf, Steuern, Nummernkreise' }]
       : []),
@@ -108,18 +111,42 @@ export const StorageSetupWizard: React.FC<StorageSetupWizardProps> = ({ status, 
               </div>
             </section>
 
-            <StorageLocationChooser
-              status={status}
-              idleActions={
-                <Button onClick={() => keepCurrent.mutate()} disabled={keepCurrent.isPending}>
-                  {keepCurrent.isPending ? 'Speichere…' : 'Diesen Ordner verwenden'}
-                </Button>
-              }
-            />
+            <section className="space-y-3">
+              <h3 className="text-base font-semibold text-foreground">Datenordner festlegen</h3>
+              <StorageLocationChooser
+                status={status}
+                idleActions={
+                  <Button onClick={() => keepCurrent.mutate()} disabled={keepCurrent.isPending}>
+                    {keepCurrent.isPending ? 'Speichere…' : 'Diesen Ordner verwenden'}
+                  </Button>
+                }
+                onRestoreBackup={(backupPath, targetDir) => {
+                  setRestoreRequest({ backupPath, targetDir, nonce: Date.now() });
+                  restoreRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
+              {keepCurrent.isError && (
+                <p className="text-sm text-error">Speichern fehlgeschlagen: {String(keepCurrent.error)}</p>
+              )}
+            </section>
 
-            {keepCurrent.isError && (
-              <p className="text-sm text-error">Speichern fehlgeschlagen: {String(keepCurrent.error)}</p>
-            )}
+            <div className="flex items-center gap-3 text-xs font-semibold uppercase tracking-[0.2em] text-muted">
+              <span className="h-px flex-1 bg-black/10" />
+              oder
+              <span className="h-px flex-1 bg-black/10" />
+            </div>
+
+            <section ref={restoreRef} className="space-y-3">
+              <div>
+                <h3 className="text-base font-semibold text-foreground">Aus einem Backup wiederherstellen</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Neuer Rechner oder Neuinstallation? Wähle eine Billme-Sicherung (<code>.sqlite</code>), z.&nbsp;B. aus
+                  dem Ordner <code>backups</code> deines alten Datenordners. Billme prüft die Datei, zeigt ihren Inhalt
+                  an und startet danach mit diesen Daten neu.
+                </p>
+              </div>
+              <BackupRestorePanel status={status} request={restoreRequest} />
+            </section>
           </div>
 
           <div className="border-t border-black/6 bg-white/70 px-6 py-4 backdrop-blur sm:px-8">
