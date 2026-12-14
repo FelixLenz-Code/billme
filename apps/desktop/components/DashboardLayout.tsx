@@ -52,7 +52,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, acti
       { id: 'clients', label: 'Kunden' },
       { id: 'projects', label: 'Projekte' },
       { id: 'documents', label: 'Dokumente' },
-      { id: 'finance', label: 'Finanzen' },
+      { id: 'finance', label: 'Einnahmen' },
       { id: 'articles', label: 'Artikel' },
     ] as const;
 

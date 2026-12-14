@@ -14,7 +14,6 @@ import {
   DashboardHome,
   TemplatesView,
 } from './components/DashboardViews';
-import { AccountsView } from './components/AccountsView';
 import { DocumentsView } from './components/InvoicesView';
 import { ClientsView } from './components/ClientsView';
 import { ArticlesView } from './components/ArticlesView';
@@ -23,8 +22,6 @@ import { StatisticsView } from './components/StatisticsView';
 import { RecurringView } from './components/RecurringView';
 import { ProjectsView } from './components/ProjectsView';
 import { ProjectDetailView } from './components/ProjectDetailView';
-import { FinanceHubView } from './components/FinanceHubView';
-import { EurView } from './components/EurView';
 import { InvoiceEditor } from './components/InvoiceEditor';
 import { InvoiceDocumentEditor } from './components/InvoiceDocumentEditor';
 import { useUiStore } from './state/uiStore';
@@ -55,7 +52,7 @@ const RootLayout: React.FC = () => {
   const showOnboarding = !showStorageSetup && shouldShowBusinessOnboarding(settings);
 
   const activePage = (() => {
-    if (pathname.startsWith('/finance') || pathname.startsWith('/accounts') || pathname.startsWith('/statistics') || pathname.startsWith('/eur'))
+    if (pathname.startsWith('/finance') || pathname.startsWith('/statistics'))
       return 'finance';
     if (pathname.startsWith('/templates') || pathname.startsWith('/recurring')) return 'documents';
     if (pathname.startsWith('/documents')) return 'documents';
@@ -126,9 +123,8 @@ const DashboardPage: React.FC = () => {
 };
 
 const StatisticsPage: React.FC = () => <StatisticsView />;
-const AccountsPage: React.FC = () => <AccountsView />;
-const FinancePage: React.FC = () => <FinanceHubView />;
-const EurPage: React.FC = () => <EurView />;
+// Finance = revenue overview only (EÜR, bank import and accounts were removed).
+const FinancePage: React.FC = () => <StatisticsView />;
 const ClientsPage: React.FC = () => <ClientsView />;
 const ProjectsPage: React.FC = () => <ProjectsView />;
 const ArticlesPage: React.FC = () => <ArticlesView />;
@@ -432,22 +428,10 @@ const statisticsRoute = createRoute({
   component: StatisticsPage,
 });
 
-const accountsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/accounts',
-  component: AccountsPage,
-});
-
 const financeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/finance',
   component: FinancePage,
-});
-
-const eurRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/eur',
-  component: EurPage,
 });
 
 const templatesRoute = createRoute({
@@ -517,9 +501,7 @@ const settingsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   statisticsRoute,
-  accountsRoute,
   financeRoute,
-  eurRoute,
   templatesRoute,
   templateEditorRoute,
   documentsRoute,
