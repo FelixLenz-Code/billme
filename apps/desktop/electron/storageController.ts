@@ -12,7 +12,9 @@ import {
   copyDataDir,
   ensureMarker,
   inspectTarget,
+  isSqliteFile,
   readStorageConfig,
+  restoreDatabaseFile,
   samePath,
   writeStorageConfig,
   type InspectResult,
@@ -185,11 +187,108 @@ const verifyCopiedDb = (source: Database.Database, copyPath: string): void => {
   }
 };
 
+export interface DatabaseSummary {
+  path: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  isBillme: boolean;
+  companyName: string | null;
+  clients: number;
+  invoices: number;
+  offers: number;
+  lastActivity: string | null;
+  error?: string;
+}
+
+// Read-only look into a database file: is it Billme, and what does it hold?
+// Never throws; problems are reported in `error`.
+export const summarizeDatabase = (file: string): DatabaseSummary => {
+  const summary: DatabaseSummary = {
+    path: file,
+    sizeBytes: 0,
+    modifiedAt: '',
+    isBillme: false,
+    companyName: null,
+    clients: 0,
+    invoices: 0,
+    offers: 0,
+    lastActivity: null,
+  };
+  try {
+    const stat = fs.statSync(file);
+    summary.sizeBytes = stat.size;
+    summary.modifiedAt = stat.mtime.toISOString();
+  } catch (error) {
+    return { ...summary, error: `Datei nicht lesbar: ${errMsg(error)}` };
+  }
+  if (!isSqliteFile(file)) return { ...summary, error: 'Keine SQLite-Datenbank.' };
+
+  let db: Database.Database | null = null;
+  try {
+    db = new Database(file, { readonly: true, fileMustExist: true });
+    const tables = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
+        (r) => r.name,
+      ),
+    );
+    if (!tables.has('invoices') || !tables.has('settings') || !tables.has('clients')) {
+      return { ...summary, error: 'Die Datei ist keine Billme-Datenbank.' };
+    }
+    const count = (table: string) =>
+      tables.has(table) ? (db!.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }).c : 0;
+    summary.isBillme = true;
+    summary.clients = count('clients');
+    summary.invoices = count('invoices');
+    summary.offers = count('offers');
+    const settingsRow = db.prepare('SELECT settings_json FROM settings WHERE id = 1').get() as
+      | { settings_json: string }
+      | undefined;
+    if (settingsRow) {
+      try {
+        const name = JSON.parse(settingsRow.settings_json)?.company?.name;
+        summary.companyName = typeof name === 'string' && name.trim() ? name.trim() : null;
+      } catch {
+        // ignore broken settings JSON
+      }
+    }
+    if (tables.has('audit_log')) {
+      const row = db.prepare('SELECT MAX(ts) AS ts FROM audit_log').get() as { ts: string | null };
+      summary.lastActivity = row.ts ?? null;
+    }
+    return summary;
+  } catch (error) {
+    return { ...summary, isBillme: false, error: `Datenbank nicht lesbar: ${errMsg(error)}` };
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // ignore
+    }
+  }
+};
+
+// Throws unless `file` is an intact Billme database.
+const verifyRestorableDb = (file: string): void => {
+  const copy = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    const integrity = copy.pragma('integrity_check', { simple: true });
+    if (integrity !== 'ok') throw new Error(`Integritätsprüfung fehlgeschlagen: ${String(integrity)}`);
+  } finally {
+    copy.close();
+  }
+  const summary = summarizeDatabase(file);
+  if (!summary.isBillme) throw new Error(summary.error ?? 'Die Datei ist keine Billme-Datenbank.');
+};
+
+export type StorageInspectResult = InspectResult & { database?: DatabaseSummary };
+
 export interface StorageController {
   getStatus(): StorageStatus;
-  inspect(picked: string): InspectResult;
+  inspect(picked: string): StorageInspectResult;
   keepCurrent(): void;
   relocate(picked: string, mode: 'move' | 'useExisting'): Promise<{ ok: boolean; restarting: boolean; error?: string }>;
+  inspectBackup(file: string): DatabaseSummary;
+  restoreBackup(backupPath: string, targetPath?: string): Promise<{ ok: boolean; restarting: boolean; error?: string }>;
   openDataDir(): Promise<void>;
 }
 
@@ -219,8 +318,11 @@ export const createStorageController = (deps: {
     }, 400);
   };
 
-  const inspect = (picked: string) =>
-    inspectTarget(picked, { currentDir: deps.getDataDir(), dbFileName: deps.dbFileName });
+  const inspect = (picked: string): StorageInspectResult => {
+    const result = inspectTarget(picked, { currentDir: deps.getDataDir(), dbFileName: deps.dbFileName });
+    if (!result.hasDatabase) return result;
+    return { ...result, database: summarizeDatabase(path.join(result.targetDir, deps.dbFileName)) };
+  };
 
   const keepCurrent = () => {
     writeStorageConfig(deps.configDir, {
@@ -303,6 +405,79 @@ export const createStorageController = (deps: {
       }
 
       logger.info('Storage', 'Data folder copied, restarting', { fromDir, toDir });
+      scheduleRestart();
+      return { ok: true, restarting: true };
+    },
+
+    inspectBackup(file) {
+      return summarizeDatabase(path.resolve(file));
+    },
+
+    async restoreBackup(backupPath, targetPath) {
+      const backupFile = path.resolve(backupPath);
+      const backupSummary = summarizeDatabase(backupFile);
+      if (!backupSummary.isBillme) {
+        return { ok: false, restarting: false, error: backupSummary.error ?? 'Keine Billme-Datenbank.' };
+      }
+
+      const currentDir = deps.getDataDir();
+      let targetDir = currentDir;
+      if (targetPath) {
+        const inspection = inspect(targetPath);
+        if (inspection.error) return { ok: false, restarting: false, error: inspection.error };
+        if (inspection.hasDatabase && !inspection.isCurrent) {
+          return {
+            ok: false,
+            restarting: false,
+            error: 'Im Zielordner liegt bereits eine Billme-Datenbank. Bitte einen leeren Ordner wählen oder diese Datenbank öffnen.',
+          };
+        }
+        targetDir = inspection.targetDir;
+      }
+      const intoCurrent = samePath(targetDir, currentDir);
+
+      if (intoCurrent) {
+        // Replace the open database: block access, close it, swap the file.
+        deps.lock();
+        try {
+          deps.closeDb();
+          const safetyCopy = restoreDatabaseFile({
+            backupPath: backupFile,
+            targetDir,
+            dbFileName: deps.dbFileName,
+            verifyDb: verifyRestorableDb,
+            safetyCopyDir: path.join(targetDir, 'backups'),
+          });
+          logger.info('Storage', 'Backup restored into current data folder', { backupFile, safetyCopy });
+        } catch (error) {
+          deps.release();
+          logger.warn('Storage', 'Restore failed', { backupFile, error: errMsg(error) });
+          return { ok: false, restarting: false, error: errMsg(error) };
+        }
+      } else {
+        // New, empty data folder: the current data stays untouched where it is.
+        try {
+          restoreDatabaseFile({
+            backupPath: backupFile,
+            targetDir,
+            dbFileName: deps.dbFileName,
+            verifyDb: verifyRestorableDb,
+            safetyCopyDir: path.join(targetDir, 'backups'),
+          });
+        } catch (error) {
+          logger.warn('Storage', 'Restore into new folder failed', { backupFile, targetDir, error: errMsg(error) });
+          return { ok: false, restarting: false, error: errMsg(error) };
+        }
+        logger.info('Storage', 'Backup restored into new data folder', { backupFile, targetDir });
+      }
+
+      try {
+        writeStorageConfig(deps.configDir, { version: 1, dataDir: targetDir, configured: true, pendingCleanup: null });
+      } catch (error) {
+        logger.warn('Storage', 'Writing storage config after restore failed', { error: errMsg(error) });
+        // The current database is already replaced (and locked): restart anyway.
+        if (!intoCurrent) return { ok: false, restarting: false, error: errMsg(error) };
+      }
       scheduleRestart();
       return { ok: true, restarting: true };
     },

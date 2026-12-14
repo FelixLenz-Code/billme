@@ -1239,6 +1239,12 @@ export const registerIpcHandlers = (
     return getStorage().relocate(picked, mode);
   });
 
+  register(ipcMain, 'storage:inspectBackup', ({ path: file }) => getStorage().inspectBackup(file));
+
+  register(ipcMain, 'storage:restoreBackup', async ({ backupPath, targetPath }) => {
+    return getStorage().restoreBackup(backupPath, targetPath);
+  });
+
   register(ipcMain, 'storage:openDataDir', async () => {
     await getStorage().openDataDir();
     return { ok: true as const };

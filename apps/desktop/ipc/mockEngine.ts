@@ -1028,10 +1028,25 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
         isCurrent: false,
         writable: false,
         hasDatabase: false,
+        backups: [],
         error: 'Im Demo-Modus nicht verfügbar',
       } as IpcResult<K>;
     case 'storage:relocate':
+    case 'storage:restoreBackup':
       return { ok: false, restarting: false, error: 'Im Demo-Modus nicht verfügbar' } as IpcResult<K>;
+    case 'storage:inspectBackup':
+      return {
+        path: '',
+        sizeBytes: 0,
+        modifiedAt: '',
+        isBillme: false,
+        companyName: null,
+        clients: 0,
+        invoices: 0,
+        offers: 0,
+        lastActivity: null,
+        error: 'Im Demo-Modus nicht verfügbar',
+      } as IpcResult<K>;
     case 'storage:keepCurrent':
     case 'storage:openDataDir':
       return { ok: true } as IpcResult<K>;

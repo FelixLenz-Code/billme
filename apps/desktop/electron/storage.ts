@@ -37,11 +37,20 @@ export interface ReadStorageConfigResult {
 
 export type DataDirAvailability = 'ok' | 'missing' | 'not-writable';
 
+export interface BackupFileInfo {
+  path: string;
+  name: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
 export interface InspectResult {
   targetDir: string;
   isCurrent: boolean;
   writable: boolean;
   hasDatabase: boolean;
+  // SQLite backups found in the folder (and its backups/ subfolder), newest first.
+  backups: BackupFileInfo[];
   error?: string;
 }
 
@@ -191,6 +200,53 @@ export const resolveTargetDir = (picked: string, dbFileName: string): string => 
   return empty ? resolved : sub;
 };
 
+const SQLITE_HEADER = 'SQLite format 3\u0000';
+const BACKUP_EXT = /\.(sqlite|sqlite3|db)$/i;
+const MAX_LISTED_BACKUPS = 20;
+
+// Regular file (no symlink) that starts with the SQLite header.
+export const isSqliteFile = (file: string): boolean => {
+  try {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.size < 100) return false;
+    const fd = fs.openSync(file, 'r');
+    try {
+      const header = Buffer.alloc(16);
+      fs.readSync(fd, header, 0, 16, 0);
+      return header.toString('latin1') === SQLITE_HEADER;
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+};
+
+// SQLite files in `dir` and `dir/backups` that could be restored, newest first.
+// The live database itself is excluded.
+export const findBackupFiles = (dir: string, dbFileName: string): BackupFileInfo[] => {
+  const found: BackupFileInfo[] = [];
+  for (const folder of [dir, path.join(dir, 'backups')]) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(folder);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!BACKUP_EXT.test(name)) continue;
+      if (folder === dir && name === dbFileName) continue;
+      const full = path.join(folder, name);
+      if (!isSqliteFile(full)) continue;
+      const stat = fs.statSync(full);
+      found.push({ path: full, name, sizeBytes: stat.size, modifiedAt: stat.mtime.toISOString() });
+    }
+  }
+  return found
+    .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt))
+    .slice(0, MAX_LISTED_BACKUPS);
+};
+
 export const inspectTarget = (
   picked: string,
   opts: { currentDir: string | null; dbFileName: string },
@@ -201,6 +257,7 @@ export const inspectTarget = (
     isCurrent: false,
     writable: false,
     hasDatabase: false,
+    backups: [],
   };
   if (!path.isAbsolute(picked)) return { ...base, error: 'Bitte einen absoluten Pfad angeben.' };
   if (!isDirectory(resolved)) return { ...base, error: 'Der Ordner existiert nicht.' };
@@ -210,7 +267,14 @@ export const inspectTarget = (
   const hasDatabase = fs.existsSync(path.join(targetDir, opts.dbFileName));
   // The subfolder may not exist yet; then its parent must be writable.
   const writable = isWritableDir(isDirectory(targetDir) ? targetDir : resolved);
-  const result: InspectResult = { targetDir, isCurrent, writable, hasDatabase };
+  const backups = findBackupFiles(targetDir, opts.dbFileName);
+  if (targetDir !== resolved) {
+    for (const b of findBackupFiles(resolved, opts.dbFileName)) {
+      if (!backups.some((x) => x.path === b.path)) backups.push(b);
+    }
+    backups.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  }
+  const result: InspectResult = { targetDir, isCurrent, writable, hasDatabase, backups };
 
   if (opts.currentDir && !isCurrent) {
     if (isInside(targetDir, opts.currentDir)) {
@@ -338,4 +402,56 @@ export const cleanupOldDataDir = (
       // not empty: leave it
     }
   }
+};
+
+export interface RestoreDatabaseOptions {
+  backupPath: string;
+  targetDir: string;
+  dbFileName: string;
+  // Throws if the copied file is not a usable Billme database.
+  verifyDb: (copyPath: string) => void;
+  // Where an existing database in targetDir is moved before it is replaced.
+  safetyCopyDir: string;
+}
+
+// Put a backup in place as the database of `targetDir`. The database must be
+// closed. An existing database (with its -wal/-shm files) is moved to
+// `safetyCopyDir` first; returns that safety copy's path, if any.
+export const restoreDatabaseFile = (opts: RestoreDatabaseOptions): string | null => {
+  const { targetDir, dbFileName } = opts;
+  if (!isSqliteFile(opts.backupPath)) throw new Error('Die gewählte Datei ist keine SQLite-Datenbank.');
+  fs.mkdirSync(targetDir, { recursive: true });
+  const finalDb = path.join(targetDir, dbFileName);
+  if (samePath(opts.backupPath, finalDb)) throw new Error('Das ist die aktuelle Datenbank selbst.');
+
+  const tmpDb = `${finalDb}.restore-${process.pid}`;
+  fs.copyFileSync(opts.backupPath, tmpDb);
+  try {
+    opts.verifyDb(tmpDb);
+  } catch (error) {
+    fs.rmSync(tmpDb, { force: true });
+    throw error;
+  }
+
+  let safetyCopy: string | null = null;
+  if (fs.existsSync(finalDb)) {
+    fs.mkdirSync(opts.safetyCopyDir, { recursive: true });
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    safetyCopy = path.join(opts.safetyCopyDir, `billme-vor-wiederherstellung-${ts}.sqlite`);
+    try {
+      // Keep the -wal/-shm files with their database: a leftover WAL file
+      // would otherwise be applied to the restored database.
+      for (const suffix of ['-wal', '-shm']) {
+        if (fs.existsSync(finalDb + suffix)) fs.renameSync(finalDb + suffix, safetyCopy + suffix);
+      }
+      fs.renameSync(finalDb, safetyCopy);
+    } catch (error) {
+      fs.rmSync(tmpDb, { force: true });
+      throw new Error(`Sicherheitskopie der aktuellen Datenbank fehlgeschlagen: ${errMsg(error)}`);
+    }
+  }
+
+  fs.renameSync(tmpDb, finalDb);
+  ensureMarker(targetDir);
+  return safetyCopy;
 };

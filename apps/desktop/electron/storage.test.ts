@@ -10,7 +10,10 @@ import {
   cleanupOldDataDir,
   copyDataDir,
   ensureMarker,
+  findBackupFiles,
   inspectTarget,
+  isSqliteFile,
+  restoreDatabaseFile,
   readStorageConfig,
   writeStorageConfig,
 } from './storage';
@@ -241,5 +244,126 @@ describe('copyDataDir + cleanupOldDataDir', () => {
     ensureMarker(external);
     cleanupOldDataDir(external, { dbFileName: DB, configDir });
     expect(fs.existsSync(external)).toBe(false);
+  });
+});
+
+// Minimal file that passes the SQLite header check.
+const writeSqlite = (file: string, tag: string) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const buf = Buffer.alloc(200, 0);
+  buf.write('SQLite format 3\u0000', 0, 'latin1');
+  buf.write(tag, 100, 'utf8');
+  fs.writeFileSync(file, buf);
+};
+const tagOf = (file: string) => fs.readFileSync(file).subarray(100, 140).toString('utf8').replace(/\0+$/, '');
+
+describe('backup discovery', () => {
+  it('recognises SQLite files by header, not by extension', () => {
+    const dir = makeTmpDir();
+    writeSqlite(path.join(dir, 'a.sqlite'), 'a');
+    write(path.join(dir, 'fake.sqlite'), 'not a database at all, just text that is long enough to pass size checks.......................................');
+    expect(isSqliteFile(path.join(dir, 'a.sqlite'))).toBe(true);
+    expect(isSqliteFile(path.join(dir, 'fake.sqlite'))).toBe(false);
+  });
+
+  it('lists backups in the folder and its backups/ subfolder, newest first, without the live DB', () => {
+    const dir = makeTmpDir();
+    writeSqlite(path.join(dir, DB), 'live');
+    writeSqlite(path.join(dir, 'backups', 'billme-backup-old.sqlite'), 'old');
+    writeSqlite(path.join(dir, 'export.db'), 'new');
+    write(path.join(dir, 'notes.txt'));
+    const old = new Date('2026-01-01T00:00:00Z');
+    fs.utimesSync(path.join(dir, 'backups', 'billme-backup-old.sqlite'), old, old);
+    const names = findBackupFiles(dir, DB).map((b) => b.name);
+    expect(names).toEqual(['export.db', 'billme-backup-old.sqlite']);
+  });
+
+  it('inspectTarget reports backups of a folder without database', () => {
+    const current = makeTmpDir();
+    const picked = makeTmpDir();
+    writeSqlite(path.join(picked, 'backups', 'billme-backup-1.sqlite'), 'b');
+    const res = inspectTarget(picked, { currentDir: current, dbFileName: DB });
+    expect(res.hasDatabase).toBe(false);
+    expect(res.backups.map((b) => b.name)).toEqual(['billme-backup-1.sqlite']);
+  });
+});
+
+describe('restoreDatabaseFile', () => {
+  it('restores into an empty folder and writes the marker', () => {
+    const dir = makeTmpDir();
+    const backup = path.join(makeTmpDir(), 'backup.sqlite');
+    writeSqlite(backup, 'backup');
+    const safety = restoreDatabaseFile({
+      backupPath: backup,
+      targetDir: path.join(dir, 'Billme'),
+      dbFileName: DB,
+      verifyDb: () => undefined,
+      safetyCopyDir: path.join(dir, 'Billme', 'backups'),
+    });
+    expect(safety).toBeNull();
+    expect(tagOf(path.join(dir, 'Billme', DB))).toBe('backup');
+    expect(fs.existsSync(path.join(dir, 'Billme', DATA_MARKER_FILE))).toBe(true);
+    // The backup file itself is left untouched.
+    expect(tagOf(backup)).toBe('backup');
+  });
+
+  it('keeps the replaced database (with WAL files) as safety copy', () => {
+    const dir = makeTmpDir();
+    writeSqlite(path.join(dir, DB), 'current');
+    write(path.join(dir, `${DB}-wal`), 'wal');
+    write(path.join(dir, `${DB}-shm`), 'shm');
+    const backup = path.join(dir, 'backups', 'billme-backup-x.sqlite');
+    writeSqlite(backup, 'backup');
+
+    const safety = restoreDatabaseFile({
+      backupPath: backup,
+      targetDir: dir,
+      dbFileName: DB,
+      verifyDb: () => undefined,
+      safetyCopyDir: path.join(dir, 'backups'),
+    });
+
+    expect(tagOf(path.join(dir, DB))).toBe('backup');
+    expect(safety).not.toBeNull();
+    expect(tagOf(safety!)).toBe('current');
+    expect(fs.readFileSync(`${safety}-wal`, 'utf8')).toBe('wal');
+    // No stale WAL may remain next to the restored database.
+    expect(fs.existsSync(path.join(dir, `${DB}-wal`))).toBe(false);
+    expect(fs.existsSync(path.join(dir, `${DB}-shm`))).toBe(false);
+  });
+
+  it('leaves the current database alone when verification fails', () => {
+    const dir = makeTmpDir();
+    writeSqlite(path.join(dir, DB), 'current');
+    const backup = path.join(makeTmpDir(), 'broken.sqlite');
+    writeSqlite(backup, 'broken');
+    expect(() =>
+      restoreDatabaseFile({
+        backupPath: backup,
+        targetDir: dir,
+        dbFileName: DB,
+        verifyDb: () => {
+          throw new Error('keine Billme-Datenbank');
+        },
+        safetyCopyDir: path.join(dir, 'backups'),
+      }),
+    ).toThrow(/keine Billme-Datenbank/);
+    expect(tagOf(path.join(dir, DB))).toBe('current');
+    expect(fs.readdirSync(dir).filter((n) => n.includes('restore-'))).toEqual([]);
+  });
+
+  it('rejects files that are not SQLite databases', () => {
+    const dir = makeTmpDir();
+    const notDb = path.join(dir, 'x.sqlite');
+    write(notDb, 'hello');
+    expect(() =>
+      restoreDatabaseFile({
+        backupPath: notDb,
+        targetDir: dir,
+        dbFileName: DB,
+        verifyDb: () => undefined,
+        safetyCopyDir: path.join(dir, 'backups'),
+      }),
+    ).toThrow(/keine SQLite-Datenbank/);
   });
 });
