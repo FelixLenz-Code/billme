@@ -1,10 +1,13 @@
 appId: com.billme.desktop
 productName: Billme
 
+# Updates come from the releases of this fork (not upstream bl4ckh4nd/billme):
+# the in-app updater reads latest-linux.yml from the newest GitHub release.
 publish:
   provider: github
-  owner: bl4ckh4nd
+  owner: FelixLenz-Code
   repo: billme
+  releaseType: release
 
 directories:
   output: release

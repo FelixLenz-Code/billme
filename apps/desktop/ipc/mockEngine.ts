@@ -1370,7 +1370,8 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
       return { isMaximized: mockIsMaximized } as IpcResult<K>;
 
     case 'updater:getStatus':
-      return { status: 'idle' as const } as IpcResult<K>;
+    case 'updater:checkNow':
+      return { status: 'idle' as const, supported: false } as IpcResult<K>;
     case 'updater:downloadUpdate':
       return { ok: true } as IpcResult<K>;
     case 'updater:quitAndInstall':

@@ -67,7 +67,7 @@ import {
 } from '../db/transactionsRepo';
 import { manualDunningRun } from './dunningScheduler';
 import { manualRecurringRun } from './recurringScheduler';
-import { getCurrentUpdateStatus, downloadUpdate, quitAndInstall } from './updater';
+import { getCurrentUpdateStatus, checkForUpdateNow, downloadUpdate, quitAndInstall } from './updater';
 import { getInvoiceDunningStatus } from '../services/dunningService';
 import { buildEurCsv, getEurReport, listEurItems, upsertEurItemClassification } from '../services/eurReport';
 import { listAllEurRules, upsertEurRule, deleteEurRule } from '../db/eurRulesRepo';
@@ -1122,6 +1122,10 @@ export const registerIpcHandlers = (
 
   register(ipcMain, 'updater:getStatus', () => {
     return getCurrentUpdateStatus();
+  });
+
+  register(ipcMain, 'updater:checkNow', async () => {
+    return checkForUpdateNow();
   });
 
   register(ipcMain, 'updater:downloadUpdate', async () => {
