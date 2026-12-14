@@ -462,6 +462,39 @@ const financeImportCommitResultSchema = z.object({
   fileSha256: z.string(),
 });
 
+// Data folder (database, backups, exports, logs). `supported: false` means the
+// runtime (web / mock) has no local data folder and the UI hides the feature.
+const storageStatusSchema = z.object({
+  supported: z.boolean(),
+  dataDir: z.string(),
+  defaultDir: z.string(),
+  configured: z.boolean(),
+  isDefault: z.boolean(),
+});
+const storageInspectArgsSchema = z.object({
+  path: z.string().min(1),
+});
+const storageInspectResultSchema = z.object({
+  // Folder the data would actually live in (may be a "Billme" subfolder of the
+  // picked folder when that one already contains unrelated files).
+  targetDir: z.string(),
+  isCurrent: z.boolean(),
+  writable: z.boolean(),
+  hasDatabase: z.boolean(),
+  error: z.string().optional(),
+});
+const storageRelocateArgsSchema = z.object({
+  path: z.string().min(1),
+  // move: copy current data to the target, verify, restart, then delete old files.
+  // useExisting: switch to a Billme database that already exists in the target.
+  mode: z.enum(['move', 'useExisting']),
+});
+const storageRelocateResultSchema = z.object({
+  ok: z.boolean(),
+  restarting: z.boolean(),
+  error: z.string().optional(),
+});
+
 export type RouteDef<Args extends z.ZodTypeAny, Result extends z.ZodTypeAny> = {
   channel: string;
   args: Args;
@@ -934,6 +967,32 @@ export const ipcRoutes = {
   },
   'updater:quitAndInstall': {
     channel: 'updater:quit-and-install',
+    args: z.undefined(),
+    result: okSchema,
+  },
+
+  'storage:getStatus': {
+    channel: 'storage:get-status',
+    args: z.undefined(),
+    result: storageStatusSchema,
+  },
+  'storage:inspect': {
+    channel: 'storage:inspect',
+    args: storageInspectArgsSchema,
+    result: storageInspectResultSchema,
+  },
+  'storage:keepCurrent': {
+    channel: 'storage:keep-current',
+    args: z.undefined(),
+    result: okSchema,
+  },
+  'storage:relocate': {
+    channel: 'storage:relocate',
+    args: storageRelocateArgsSchema,
+    result: storageRelocateResultSchema,
+  },
+  'storage:openDataDir': {
+    channel: 'storage:open-data-dir',
     args: z.undefined(),
     result: okSchema,
   },

@@ -1,11 +1,12 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import type {
   Invoice,
   InvoiceElement,
 } from '../types';
-import { initDb, getDb } from '../db/connection';
+import { initDb, getDb, closeDb } from '../db/connection';
 import { upsertInvoice } from '../db/invoicesRepo';
 import {
   MOCK_ACCOUNTS,
@@ -37,6 +38,12 @@ import { initAutoUpdater } from './updater';
 import { initNotificationPush } from './notifications';
 import { logger } from '../utils/logger';
 import { PRODUCT_PROFILE } from '../productProfile';
+import {
+  createStorageController,
+  finishPendingCleanup,
+  resolveDataDirAtStartup,
+  type StorageController,
+} from './storageController';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 // Never treat a packaged build (e.g. the AppImage) as dev, even if stray
@@ -48,7 +55,13 @@ const isDev =
 
 app.setName(PRODUCT_PROFILE.appName);
 
-let userDataPath: string | null = null;
+// Electron's userData folder: Chromium profile + storage.json (where the data lives).
+let configDir: string | null = null;
+// User-selectable data folder: database, backups, exports, logs.
+let dataDir: string | null = null;
+let storageController: StorageController | null = null;
+// Set while the data folder is being moved: no new database access.
+let storageLocked = false;
 let portalSyncStop: (() => void) | null = null;
 let mainWindow: BrowserWindow | null = null;
 
@@ -158,15 +171,71 @@ const createWindow = async () => {
 };
 
 const requireDb = () => {
-  if (!userDataPath) throw new Error('userDataPath not initialized');
-  return initDb(userDataPath, { dbFileName: PRODUCT_PROFILE.dbFileName });
+  if (storageLocked) throw new Error('Der Datenordner wird gerade verschoben. Billme startet gleich neu.');
+  if (!dataDir) throw new Error('dataDir not initialized');
+  return initDb(dataDir, { dbFileName: PRODUCT_PROFILE.dbFileName });
+};
+
+// Background jobs that touch the database. Stopped while the data folder moves.
+const startBackgroundJobs = () => {
+  // Background portal decision sync (polling).
+  // First decision wins; desktop remains source-of-truth and logs audit entries on sync.
+  try {
+    const poller = startPortalDecisionPolling({
+      requireDb,
+      intervalMs: 60_000,
+      logger,
+    });
+    portalSyncStop = poller.stop;
+  } catch (e) {
+    logger.warn('Startup', 'Portal sync failed to start', { error: String(e) });
+  }
+
+  // Start dunning scheduler for automatic reminder emails
+  try {
+    startDunningScheduler();
+    logger.info('Startup', 'Dunning scheduler started');
+  } catch (e) {
+    logger.warn('Startup', 'Dunning scheduler failed to start', { error: String(e) });
+  }
+
+  // Start recurring invoice scheduler
+  try {
+    startRecurringScheduler();
+    logger.info('Startup', 'Recurring invoice scheduler started');
+  } catch (e) {
+    logger.warn('Startup', 'Recurring scheduler failed to start', { error: String(e) });
+  }
+};
+
+const stopBackgroundJobs = () => {
+  try {
+    portalSyncStop?.();
+    portalSyncStop = null;
+  } catch (error) {
+    logger.warn('Shutdown', 'Failed to stop portal sync', { error: String(error) });
+  }
+  try {
+    stopDunningScheduler();
+  } catch (error) {
+    logger.warn('Shutdown', 'Failed to stop dunning scheduler', { error: String(error) });
+  }
+  try {
+    stopRecurringScheduler();
+  } catch (error) {
+    logger.warn('Shutdown', 'Failed to stop recurring scheduler', { error: String(error) });
+  }
 };
 
 registerIpcHandlers(ipcMain, {
   requireDb,
-  getUserDataPath: () => {
-    if (!userDataPath) throw new Error('userDataPath not initialized');
-    return userDataPath;
+  getDataDir: () => {
+    if (!dataDir) throw new Error('dataDir not initialized');
+    return dataDir;
+  },
+  getStorage: () => {
+    if (!storageController) throw new Error('Storage not initialized');
+    return storageController;
   },
   getMainWindow: () => mainWindow,
 });
@@ -203,8 +272,43 @@ app.whenReady().then(async () => {
     app.setPath('cache', path.join(devBase, 'cache'));
   }
 
-  userDataPath = app.getPath('userData');
-  const db = initDb(userDataPath, { dbFileName: PRODUCT_PROFILE.dbFileName });
+  configDir = app.getPath('userData');
+  const resolvedStorage = resolveDataDirAtStartup({
+    configDir,
+    dbFileName: PRODUCT_PROFILE.dbFileName,
+  });
+  if (!resolvedStorage) {
+    // User chose "Beenden" in the "data folder not reachable" dialog.
+    app.exit(0);
+    return;
+  }
+  dataDir = resolvedStorage.dataDir;
+  logger.setLogDir(path.join(dataDir, 'logs'));
+  logger.info('Storage', 'Using data folder', { dataDir });
+
+  const db = initDb(dataDir, { dbFileName: PRODUCT_PROFILE.dbFileName });
+  finishPendingCleanup({ configDir, dataDir, dbFileName: PRODUCT_PROFILE.dbFileName });
+
+  const storageConfigDir = configDir;
+  storageController = createStorageController({
+    configDir: storageConfigDir,
+    dbFileName: PRODUCT_PROFILE.dbFileName,
+    getDataDir: () => {
+      if (!dataDir) throw new Error('dataDir not initialized');
+      return dataDir;
+    },
+    forceConfigured: Boolean(process.env.BILLME_E2E || process.env.BILLME_E2E_USER_DATA_DIR),
+    getDb,
+    closeDb,
+    lock: () => {
+      storageLocked = true;
+      stopBackgroundJobs();
+    },
+    release: () => {
+      storageLocked = false;
+      startBackgroundJobs();
+    },
+  });
 
   if (isDev) {
     // Dev convenience: seed initial data if DB is empty.
@@ -299,40 +403,18 @@ app.whenReady().then(async () => {
 
   await createWindow();
 
-  // Background portal decision sync (polling).
-  // First decision wins; desktop remains source-of-truth and logs audit entries on sync.
-  try {
-    const poller = startPortalDecisionPolling({
-      requireDb,
-      intervalMs: 60_000,
-      logger,
-    });
-    portalSyncStop = poller.stop;
-  } catch (e) {
-    logger.warn('Startup', 'Portal sync failed to start', { error: String(e) });
-  }
-
-  // Start dunning scheduler for automatic reminder emails
-  try {
-    startDunningScheduler();
-    logger.info('Startup', 'Dunning scheduler started');
-  } catch (e) {
-    logger.warn('Startup', 'Dunning scheduler failed to start', { error: String(e) });
-  }
-
-  // Start recurring invoice scheduler
-  try {
-    startRecurringScheduler();
-    logger.info('Startup', 'Recurring invoice scheduler started');
-  } catch (e) {
-    logger.warn('Startup', 'Recurring scheduler failed to start', { error: String(e) });
-  }
+  startBackgroundJobs();
 
   // Offsite backup catch-up: retry an upload that was left pending in a previous session.
   try {
     const backup = getSettings(db)?.backup;
     if (backup?.enabled && backup.target !== 'local' && backup.pendingOffsiteFile) {
-      const pending = backup.pendingOffsiteFile;
+      let pending = backup.pendingOffsiteFile;
+      // The data folder may have moved since: look for the file in the current backups folder.
+      if (!fs.existsSync(pending)) {
+        const relocated = path.join(dataDir, 'backups', path.basename(pending));
+        if (fs.existsSync(relocated)) pending = relocated;
+      }
       void (async () => {
         try {
           const webdavPassword =
@@ -387,21 +469,7 @@ app.on('window-all-closed', () => {
 let backupOnExitDone = false;
 
 app.on('before-quit', (event) => {
-  try {
-    portalSyncStop?.();
-  } catch (error) {
-    logger.warn('Shutdown', 'Failed to stop portal sync', { error: String(error) });
-  }
-  try {
-    stopDunningScheduler();
-  } catch (error) {
-    logger.warn('Shutdown', 'Failed to stop dunning scheduler', { error: String(error) });
-  }
-  try {
-    stopRecurringScheduler();
-  } catch (error) {
-    logger.warn('Shutdown', 'Failed to stop recurring scheduler', { error: String(error) });
-  }
+  stopBackgroundJobs();
 
   // Backup-on-exit. Runs once: prevent the quit, perform the backup (offsite upload
   // is time-bounded inside runBackup), then quit for real on the second pass.
@@ -413,7 +481,8 @@ app.on('before-quit', (event) => {
   } catch {
     backup = undefined;
   }
-  if (!backup?.enabled || !backup.onExit || !userDataPath || withinMinInterval(backup)) {
+  const backupDataDir = dataDir;
+  if (!backup?.enabled || !backup.onExit || !backupDataDir || storageLocked || withinMinInterval(backup)) {
     return;
   }
 
@@ -423,7 +492,7 @@ app.on('before-quit', (event) => {
       const db = getDb();
       const webdavPassword =
         backup.target === 'webdav' ? (await secrets.get('backup.webdavPassword')) ?? '' : '';
-      const result = await runBackup(db, userDataPath, backup, { webdavPassword });
+      const result = await runBackup(db, backupDataDir, backup, { webdavPassword });
       try {
         setBackupStatus(db, result.status, result.pendingOffsiteFile);
       } catch (error) {

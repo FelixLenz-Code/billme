@@ -1,0 +1,245 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  DATA_MARKER_FILE,
+  DATA_SUBFOLDER,
+  STORAGE_CONFIG_FILE,
+  checkDataDirAvailability,
+  cleanupOldDataDir,
+  copyDataDir,
+  ensureMarker,
+  inspectTarget,
+  readStorageConfig,
+  writeStorageConfig,
+} from './storage';
+
+const DB = 'billme.sqlite';
+const tmpDirs: string[] = [];
+const makeTmpDir = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billme-storage-test-'));
+  tmpDirs.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  for (const dir of tmpDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const write = (file: string, content = 'x') => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+};
+
+// Fake snapshot/verify: copies the DB file byte for byte.
+const fileSnapshot = (src: string) => async (dest: string) => {
+  fs.copyFileSync(src, dest);
+};
+
+describe('storage config', () => {
+  it('defaults to the config dir, unconfigured, when no file exists', () => {
+    const configDir = makeTmpDir();
+    const { config, corrupt } = readStorageConfig(configDir);
+    expect(corrupt).toBe(false);
+    expect(config.dataDir).toBe(configDir);
+    expect(config.configured).toBe(false);
+  });
+
+  it('round-trips a written config', () => {
+    const configDir = makeTmpDir();
+    const dataDir = makeTmpDir();
+    writeStorageConfig(configDir, { version: 1, dataDir, configured: true, pendingCleanup: '/old' });
+    const { config } = readStorageConfig(configDir);
+    expect(config).toEqual({ version: 1, dataDir, configured: true, pendingCleanup: '/old' });
+  });
+
+  it('reports a corrupt or relative config instead of silently using the default', () => {
+    const configDir = makeTmpDir();
+    write(path.join(configDir, STORAGE_CONFIG_FILE), '{not json');
+    expect(readStorageConfig(configDir).corrupt).toBe(true);
+    write(path.join(configDir, STORAGE_CONFIG_FILE), JSON.stringify({ dataDir: 'relative/dir' }));
+    expect(readStorageConfig(configDir).corrupt).toBe(true);
+  });
+});
+
+describe('checkDataDirAvailability', () => {
+  it('creates the default folder on demand', () => {
+    const dir = path.join(makeTmpDir(), 'Billme');
+    expect(checkDataDirAvailability(dir, { isDefault: true, dbFileName: DB })).toBe('ok');
+    expect(fs.existsSync(dir)).toBe(true);
+  });
+
+  it('treats a missing custom folder as missing', () => {
+    const dir = path.join(makeTmpDir(), 'gone');
+    expect(checkDataDirAvailability(dir, { isDefault: false, dbFileName: DB })).toBe('missing');
+  });
+
+  it('treats an empty mount point (no marker, no db) as missing', () => {
+    const mountPoint = makeTmpDir();
+    expect(checkDataDirAvailability(mountPoint, { isDefault: false, dbFileName: DB })).toBe('missing');
+  });
+
+  it('accepts a custom folder that carries the marker or a database', () => {
+    const withMarker = makeTmpDir();
+    ensureMarker(withMarker);
+    expect(checkDataDirAvailability(withMarker, { isDefault: false, dbFileName: DB })).toBe('ok');
+
+    const withDb = makeTmpDir();
+    write(path.join(withDb, DB));
+    expect(checkDataDirAvailability(withDb, { isDefault: false, dbFileName: DB })).toBe('ok');
+  });
+});
+
+describe('inspectTarget', () => {
+  it('uses an empty folder directly (hidden entries and lost+found ignored)', () => {
+    const current = makeTmpDir();
+    const picked = makeTmpDir();
+    fs.mkdirSync(path.join(picked, 'lost+found'));
+    write(path.join(picked, '.Trash-1000', 'x'));
+    const res = inspectTarget(picked, { currentDir: current, dbFileName: DB });
+    expect(res.error).toBeUndefined();
+    expect(res.targetDir).toBe(picked);
+    expect(res.writable).toBe(true);
+    expect(res.hasDatabase).toBe(false);
+  });
+
+  it('uses a Billme subfolder when the picked folder has unrelated files', () => {
+    const current = makeTmpDir();
+    const picked = makeTmpDir();
+    write(path.join(picked, 'Urlaubsfotos', 'a.jpg'));
+    const res = inspectTarget(picked, { currentDir: current, dbFileName: DB });
+    expect(res.targetDir).toBe(path.join(picked, DATA_SUBFOLDER));
+    expect(res.writable).toBe(true);
+  });
+
+  it('detects an existing Billme database in the folder or its Billme subfolder', () => {
+    const current = makeTmpDir();
+    const picked = makeTmpDir();
+    write(path.join(picked, 'other.txt'));
+    write(path.join(picked, DATA_SUBFOLDER, DB));
+    const res = inspectTarget(picked, { currentDir: current, dbFileName: DB });
+    expect(res.targetDir).toBe(path.join(picked, DATA_SUBFOLDER));
+    expect(res.hasDatabase).toBe(true);
+  });
+
+  it('recognises the current folder', () => {
+    const current = makeTmpDir();
+    write(path.join(current, DB));
+    expect(inspectTarget(current, { currentDir: current, dbFileName: DB }).isCurrent).toBe(true);
+  });
+
+  it('rejects folders nested in the current data folder and vice versa', () => {
+    const current = makeTmpDir();
+    write(path.join(current, DB));
+    const inner = path.join(current, 'exports');
+    fs.mkdirSync(inner);
+    expect(inspectTarget(inner, { currentDir: current, dbFileName: DB }).error).toMatch(/nicht im aktuellen/);
+
+    const outerCurrent = path.join(makeTmpDir(), 'data');
+    write(path.join(outerCurrent, DB));
+    // Picking the parent of an empty-ish folder that contains the current folder.
+    const parent = path.dirname(outerCurrent);
+    const res = inspectTarget(parent, { currentDir: outerCurrent, dbFileName: DB });
+    expect(res.targetDir).toBe(path.join(parent, DATA_SUBFOLDER));
+    expect(res.error).toBeUndefined();
+  });
+
+  it('rejects a non-existing folder', () => {
+    const res = inspectTarget(path.join(makeTmpDir(), 'nope'), { currentDir: null, dbFileName: DB });
+    expect(res.error).toMatch(/existiert nicht/);
+  });
+});
+
+describe('copyDataDir + cleanupOldDataDir', () => {
+  const setupSource = () => {
+    const from = makeTmpDir();
+    write(path.join(from, DB), 'database');
+    write(path.join(from, 'backups', 'billme-backup-1.sqlite'), 'b1');
+    write(path.join(from, 'exports', 'RE-1.pdf'), 'pdf');
+    write(path.join(from, 'exports', 'sub', 'RE-2.pdf'), 'pdf2');
+    write(path.join(from, 'logs', 'app.log'), 'log');
+    write(path.join(from, 'Cookies'), 'chromium');
+    ensureMarker(from);
+    return from;
+  };
+
+  it('copies database, backups, exports and logs and writes a marker', async () => {
+    const from = setupSource();
+    const to = path.join(makeTmpDir(), 'Billme');
+    await copyDataDir({
+      fromDir: from,
+      toDir: to,
+      dbFileName: DB,
+      snapshotDb: fileSnapshot(path.join(from, DB)),
+      verifyDb: () => undefined,
+    });
+    expect(fs.readFileSync(path.join(to, DB), 'utf8')).toBe('database');
+    expect(fs.readFileSync(path.join(to, 'backups', 'billme-backup-1.sqlite'), 'utf8')).toBe('b1');
+    expect(fs.readFileSync(path.join(to, 'exports', 'sub', 'RE-2.pdf'), 'utf8')).toBe('pdf2');
+    expect(fs.existsSync(path.join(to, 'logs', 'app.log'))).toBe(true);
+    expect(fs.existsSync(path.join(to, DATA_MARKER_FILE))).toBe(true);
+    // Unrelated files (Chromium profile) are not part of the data folder.
+    expect(fs.existsSync(path.join(to, 'Cookies'))).toBe(false);
+    // Source untouched.
+    expect(fs.existsSync(path.join(from, DB))).toBe(true);
+  });
+
+  it('rolls back everything it created when verification fails', async () => {
+    const from = setupSource();
+    const parent = makeTmpDir();
+    const to = path.join(parent, 'Billme');
+    await expect(
+      copyDataDir({
+        fromDir: from,
+        toDir: to,
+        dbFileName: DB,
+        snapshotDb: fileSnapshot(path.join(from, DB)),
+        verifyDb: () => {
+          throw new Error('Zeilenanzahl weicht ab');
+        },
+      }),
+    ).rejects.toThrow(/Zeilenanzahl weicht ab/);
+    expect(fs.existsSync(to)).toBe(false);
+    expect(fs.readFileSync(path.join(from, DB), 'utf8')).toBe('database');
+  });
+
+  it('refuses to overwrite an existing database in the target', async () => {
+    const from = setupSource();
+    const to = makeTmpDir();
+    write(path.join(to, DB), 'other');
+    await expect(
+      copyDataDir({
+        fromDir: from,
+        toDir: to,
+        dbFileName: DB,
+        snapshotDb: fileSnapshot(path.join(from, DB)),
+        verifyDb: () => undefined,
+      }),
+    ).rejects.toThrow(/bereits eine Billme-Datenbank/);
+    expect(fs.readFileSync(path.join(to, DB), 'utf8')).toBe('other');
+  });
+
+  it('cleanup removes only Billme files and keeps the config dir itself', () => {
+    const configDir = setupSource();
+    write(path.join(configDir, STORAGE_CONFIG_FILE), '{}');
+    cleanupOldDataDir(configDir, { dbFileName: DB, configDir });
+    expect(fs.existsSync(path.join(configDir, DB))).toBe(false);
+    expect(fs.existsSync(path.join(configDir, 'backups'))).toBe(false);
+    expect(fs.existsSync(path.join(configDir, 'exports'))).toBe(false);
+    expect(fs.existsSync(path.join(configDir, DATA_MARKER_FILE))).toBe(false);
+    expect(fs.existsSync(path.join(configDir, 'Cookies'))).toBe(true);
+    expect(fs.existsSync(path.join(configDir, STORAGE_CONFIG_FILE))).toBe(true);
+  });
+
+  it('cleanup removes an external data folder once it is empty', () => {
+    const configDir = makeTmpDir();
+    const external = path.join(makeTmpDir(), 'Billme');
+    write(path.join(external, DB));
+    ensureMarker(external);
+    cleanupOldDataDir(external, { dbFileName: DB, configDir });
+    expect(fs.existsSync(external)).toBe(false);
+  });
+});

@@ -72,6 +72,7 @@ import { getInvoiceDunningStatus } from '../services/dunningService';
 import { buildEurCsv, getEurReport, listEurItems, upsertEurItemClassification } from '../services/eurReport';
 import { listAllEurRules, upsertEurRule, deleteEurRule } from '../db/eurRulesRepo';
 import { PRODUCT_PROFILE } from '../productProfile';
+import type { StorageController } from './storageController';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '@billme/server-core/services';
 
 const normalizeInvoiceTaxData = (doc: Invoice, settings: AppSettings): Invoice => {
@@ -111,7 +112,7 @@ const requireSettings = (db: Database.Database): AppSettings => {
 };
 
 type DbProvider = () => Database.Database;
-type UserDataProvider = () => string;
+type DataDirProvider = () => string;
 
 type RouteHandler<K extends IpcRouteKey> = (
   args: IpcArgs<K>,
@@ -130,27 +131,20 @@ export const registerIpcHandlers = (
   ipcMain: IpcMain,
   deps: {
     requireDb: DbProvider;
-    getUserDataPath: UserDataProvider;
+    // User-selected data folder (database, backups, exports, logs).
+    getDataDir: DataDirProvider;
+    getStorage: () => StorageController;
     getMainWindow: () => BrowserWindow | null;
   },
 ) => {
   const requireDb = deps.requireDb;
-  const getUserDataPath = deps.getUserDataPath;
+  const getDataDir = deps.getDataDir;
+  const getStorage = deps.getStorage;
   const getMainWindow = deps.getMainWindow;
 
-  // Configured custom export directory ('' = default userData/exports).
-  const getExportDir = (db: Database.Database): string => {
-    try {
-      return getSettings(db)?.export?.outputDir?.trim() ?? '';
-    } catch {
-      return '';
-    }
-  };
-  // Absolute directory exported documents are written to / opened from.
-  const resolveExportsDir = (db: Database.Database, userDataPath: string): string => {
-    const custom = getExportDir(db);
-    return custom ? path.resolve(custom) : path.resolve(path.join(userDataPath, 'exports'));
-  };
+  // Everything lives in the data folder; there are no separate export/backup folders.
+  const resolveExportsDir = (dataDir: string): string => path.resolve(path.join(dataDir, 'exports'));
+  const resolveBackupsDir = (dataDir: string): string => path.resolve(path.join(dataDir, 'backups'));
 
   register(ipcMain, 'invoices:list', () => {
     const db = requireDb();
@@ -402,7 +396,7 @@ export const registerIpcHandlers = (
 
   register(ipcMain, 'pdf:export', async ({ kind, id }) => {
     const db = requireDb();
-    const userDataPath = getUserDataPath();
+    const dataDir = getDataDir();
 
     if (kind === 'offer') {
       const offer = getOffer(db, id);
@@ -411,8 +405,7 @@ export const registerIpcHandlers = (
         kind: 'offer',
         id,
         suggestedName: `${offer.number || 'offer'}-${offer.client || id}`,
-        userDataPath,
-        exportDir: getExportDir(db),
+        dataDir,
       });
       return { path: res.path };
     }
@@ -423,8 +416,7 @@ export const registerIpcHandlers = (
       kind: 'invoice',
       id,
       suggestedName: `${invoice.number || 'invoice'}-${invoice.client || id}`,
-      userDataPath,
-      exportDir: getExportDir(db),
+      dataDir,
     });
     const settings = requireSettings(db);
     if (settings.eInvoice?.enabled) {
@@ -477,17 +469,12 @@ export const registerIpcHandlers = (
   });
 
   register(ipcMain, 'shell:openPath', async ({ path: targetPath }) => {
-    const db = requireDb();
-    const userDataPath = getUserDataPath();
+    const dataDir = getDataDir();
     const resolved = path.resolve(targetPath);
-    const allowedRoots = [
-      path.resolve(path.join(userDataPath, 'exports')),
-      path.resolve(path.join(userDataPath, 'backups')),
-      resolveExportsDir(db, userDataPath),
-    ];
+    const allowedRoots = [resolveExportsDir(dataDir), resolveBackupsDir(dataDir)];
 
     if (!allowedRoots.some((root) => resolved === root || resolved.startsWith(root + path.sep))) {
-      throw new Error('Refusing to open path outside app userData folders');
+      throw new Error('Refusing to open path outside the Billme data folder');
     }
 
     const result = await shell.openPath(resolved);
@@ -496,9 +483,7 @@ export const registerIpcHandlers = (
   });
 
   register(ipcMain, 'shell:openExportsDir', async () => {
-    const db = requireDb();
-    const userDataPath = getUserDataPath();
-    const exportsDir = resolveExportsDir(db, userDataPath);
+    const exportsDir = resolveExportsDir(getDataDir());
     ensureDir(exportsDir);
 
     const result = await shell.openPath(exportsDir);
@@ -712,8 +697,7 @@ export const registerIpcHandlers = (
             kind: 'offer',
             id: offerId,
             suggestedName: `${offer.number || 'offer'}-${offer.client || offerId}`,
-            userDataPath: getUserDataPath(),
-            exportDir: getExportDir(db),
+            dataDir: getDataDir(),
           });
 
           return portalClient.publishOffer({
@@ -767,8 +751,7 @@ export const registerIpcHandlers = (
       kind: 'invoice',
       id: invoiceId,
       suggestedName: `${invoice.number || 'invoice'}-${invoice.client || invoiceId}`,
-      userDataPath: getUserDataPath(),
-      exportDir: getExportDir(db),
+      dataDir: getDataDir(),
     });
 
     return portalClient.publishInvoice({
@@ -820,9 +803,7 @@ export const registerIpcHandlers = (
 
   register(ipcMain, 'db:backup', async () => {
     const db = requireDb();
-    const userDataPath = getUserDataPath();
-
-    const backupsDir = path.join(userDataPath, 'backups');
+    const backupsDir = resolveBackupsDir(getDataDir());
     ensureDir(backupsDir);
     const ts = new Date().toISOString().replace(/[:.]/g, '-');
     const dest = path.join(backupsDir, `${PRODUCT_PROFILE.backupPrefix}-${ts}.sqlite`);
@@ -849,7 +830,7 @@ export const registerIpcHandlers = (
     }
     const webdavPassword =
       backup.target === 'webdav' ? (await secrets.get('backup.webdavPassword')) ?? '' : '';
-    const result = await runBackup(db, getUserDataPath(), backup, { webdavPassword });
+    const result = await runBackup(db, getDataDir(), backup, { webdavPassword });
     setBackupStatus(db, result.status, result.pendingOffsiteFile);
     return result.status;
   });
@@ -860,11 +841,13 @@ export const registerIpcHandlers = (
     if (!backup) return { ok: false, error: 'Backup ist nicht konfiguriert' };
     const webdavPassword =
       backup.target === 'webdav' ? (await secrets.get('backup.webdavPassword')) ?? '' : '';
-    return testBackupTarget(getUserDataPath(), backup, { webdavPassword });
+    return testBackupTarget(getDataDir(), backup, { webdavPassword });
   });
 
   register(ipcMain, 'db:restore', ({ path: restorePath }) => {
-    const userDataPath = getUserDataPath();
+    // Re-check the lock before closing the DB (throws while the folder moves).
+    requireDb();
+    const dataDir = getDataDir();
     const resolved = path.resolve(restorePath);
     const allowedExt = /\.(sqlite|db)$/i.test(resolved);
     if (!allowedExt) throw new Error('Restore expects a .sqlite or .db backup file');
@@ -894,7 +877,7 @@ export const registerIpcHandlers = (
 
     const destDbPath = getDbPath();
     fs.copyFileSync(resolved, destDbPath);
-    initDb(userDataPath, { dbFileName: PRODUCT_PROFILE.dbFileName });
+    initDb(dataDir, { dbFileName: PRODUCT_PROFILE.dbFileName });
     const verification = verifyAuditChain(getDb());
     return { ok: verification.ok, verification };
   });
@@ -908,7 +891,7 @@ export const registerIpcHandlers = (
     bodyText,
   }) => {
     const db = requireDb();
-    const userDataPath = getUserDataPath();
+    const dataDir = getDataDir();
 
     // Get settings to determine email provider
     const settings = getSettings(db);
@@ -942,8 +925,7 @@ export const registerIpcHandlers = (
         kind: documentType,
         id: documentId,
         suggestedName: `${document.number || documentType}-${document.client || documentId}`,
-        userDataPath,
-        exportDir: getExportDir(db),
+        dataDir,
       });
       pdfPath = res.path;
     } catch (e) {
@@ -1218,9 +1200,8 @@ export const registerIpcHandlers = (
   });
 
   register(ipcMain, 'eur:exportPdf', async ({ taxYear, from, to }) => {
-    const db = requireDb();
-    const userDataPath = getUserDataPath();
-    return exportEurPdf({ taxYear, from, to, userDataPath, exportDir: getExportDir(db) });
+    requireDb();
+    return exportEurPdf({ taxYear, from, to, dataDir: getDataDir() });
   });
 
   register(ipcMain, 'eur:listRules', ({ taxYear }) => {
@@ -1237,5 +1218,25 @@ export const registerIpcHandlers = (
     const db = requireDb();
     deleteEurRule(db, id);
     return { ok: true };
+  });
+
+  // --- Data folder (Speicherort) ---
+
+  register(ipcMain, 'storage:getStatus', () => getStorage().getStatus());
+
+  register(ipcMain, 'storage:inspect', ({ path: picked }) => getStorage().inspect(picked));
+
+  register(ipcMain, 'storage:keepCurrent', () => {
+    getStorage().keepCurrent();
+    return { ok: true as const };
+  });
+
+  register(ipcMain, 'storage:relocate', async ({ path: picked, mode }) => {
+    return getStorage().relocate(picked, mode);
+  });
+
+  register(ipcMain, 'storage:openDataDir', async () => {
+    await getStorage().openDataDir();
+    return { ok: true as const };
   });
 };

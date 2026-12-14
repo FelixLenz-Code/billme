@@ -19,11 +19,9 @@ const OFFSITE_TIMEOUT_MS = 20_000;
 
 const errMsg = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-// Absolute directory backups are written to ('' = userData/backups).
-export const resolveBackupDir = (userDataPath: string, settings: BackupSettings): string => {
-  const custom = settings.directory?.trim();
-  return custom ? path.resolve(custom) : path.resolve(path.join(userDataPath, 'backups'));
-};
+// Backups always go to the "backups" folder inside the user-selected data
+// folder. The legacy `settings.directory` value is ignored.
+export const resolveBackupDir = (dataDir: string): string => path.resolve(path.join(dataDir, 'backups'));
 
 const backupFileName = (): string =>
   `${BACKUP_PREFIX}-${new Date().toISOString().replace(/[:.]/g, '-')}.sqlite`;
@@ -223,12 +221,12 @@ export interface BackupRunResult {
 // failed transfer leaves a pending file for a later retry.
 export const runBackup = async (
   db: Database.Database,
-  userDataPath: string,
+  dataDir: string,
   settings: BackupSettings,
   opts: { webdavPassword?: string } = {},
 ): Promise<BackupRunResult> => {
   const at = new Date().toISOString();
-  const dir = resolveBackupDir(userDataPath, settings);
+  const dir = resolveBackupDir(dataDir);
 
   let localPath: string;
   try {
@@ -280,7 +278,7 @@ export const retryOffsite = async (
 
 // Validates an offsite target configuration without writing a real backup.
 export const testTarget = async (
-  userDataPath: string,
+  dataDir: string,
   settings: BackupSettings,
   opts: { webdavPassword?: string } = {},
 ): Promise<{ ok: boolean; error?: string }> => {
@@ -311,7 +309,7 @@ export const testTarget = async (
       return { ok: true };
     }
     // 'local': verify the directory is writable.
-    const dir = resolveBackupDir(userDataPath, settings);
+    const dir = resolveBackupDir(dataDir);
     ensureDir(dir);
     const probe = path.join(dir, `.write-test-${Date.now()}`);
     fs.writeFileSync(probe, 'ok');
