@@ -52,3 +52,14 @@ export const useDeleteInvoiceMutation = () => {
     },
   });
 };
+
+// Stornorechnung: creates the cancellation invoice and voids the original.
+export const useCancelInvoiceMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; reason: string }) => ipc.invoices.cancel(vars),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: invoicesKey });
+    },
+  });
+};

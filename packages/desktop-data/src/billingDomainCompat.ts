@@ -37,6 +37,10 @@ type InvoiceRow = {
   amount: number;
   status: string;
   dunning_level: number;
+  document_kind: string | null;
+  related_invoice_id: string | null;
+  related_invoice_number: string | null;
+  related_invoice_date: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -160,6 +164,10 @@ export interface LegacyInvoiceDocument {
   amount: number;
   status: string;
   dunningLevel?: number;
+  documentKind?: 'invoice' | 'cancellation' | 'credit_note';
+  relatedInvoiceId?: string;
+  relatedInvoiceNumber?: string;
+  relatedInvoiceDate?: string;
   items: LegacyInvoiceItem[];
   payments: LegacyPayment[];
   history?: Array<{ date: string; action: string }>;
@@ -243,6 +251,10 @@ export const toDomainInvoice = (scope: TenantScope, invoice: LegacyInvoiceDocume
     amount: invoice.amount,
     status: invoice.status as Invoice['status'],
     dunningLevel: invoice.dunningLevel,
+    documentKind: invoice.documentKind,
+    relatedInvoiceId: invoice.relatedInvoiceId,
+    relatedInvoiceNumber: invoice.relatedInvoiceNumber,
+    relatedInvoiceDate: invoice.relatedInvoiceDate,
     items: (invoice.items ?? []).map((item) => ({
       description: item.description,
       quantity: item.quantity,
@@ -337,6 +349,10 @@ export const toLegacyInvoice = (invoice: Invoice): LegacyInvoiceDocument => {
     amount: invoice.amount,
     status: invoice.status,
     dunningLevel: invoice.dunningLevel,
+    documentKind: invoice.documentKind ?? 'invoice',
+    relatedInvoiceId: invoice.relatedInvoiceId,
+    relatedInvoiceNumber: invoice.relatedInvoiceNumber,
+    relatedInvoiceDate: invoice.relatedInvoiceDate,
     items: invoice.items.map((item) => ({
       description: item.description,
       quantity: item.quantity,
@@ -423,6 +439,10 @@ const rowToInvoice = (
     amount: row.amount,
     status: row.status as Invoice['status'],
     dunningLevel: row.dunning_level,
+    documentKind: (row.document_kind as Invoice['documentKind'] | null) ?? 'invoice',
+    relatedInvoiceId: row.related_invoice_id ?? undefined,
+    relatedInvoiceNumber: row.related_invoice_number ?? undefined,
+    relatedInvoiceDate: row.related_invoice_date ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     items: itemRows.map((item) => ({
@@ -583,10 +603,12 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
           INSERT INTO invoices (
             id, client_id, client_number, project_id, number, client, client_email, client_address, billing_address_json, shipping_address_json,
             tax_mode, tax_meta_json, tax_snapshot_json, date, due_date, service_period, amount, status, dunning_level,
+            document_kind, related_invoice_id, related_invoice_number, related_invoice_date,
             created_at, updated_at
           ) VALUES (
             @id, @clientId, @clientNumber, @projectId, @number, @client, @clientEmail, @clientAddress, @billingAddressJson, @shippingAddressJson,
             @taxMode, @taxMetaJson, @taxSnapshotJson, @date, @dueDate, @servicePeriod, @amount, @status, @dunningLevel,
+            @documentKind, @relatedInvoiceId, @relatedInvoiceNumber, @relatedInvoiceDate,
             @createdAt, @updatedAt
           )
         `,
@@ -610,6 +632,10 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
         amount: invoice.amount,
         status: invoice.status,
         dunningLevel: invoice.dunningLevel ?? 0,
+        documentKind: invoice.documentKind ?? 'invoice',
+        relatedInvoiceId: invoice.relatedInvoiceId ?? null,
+        relatedInvoiceNumber: invoice.relatedInvoiceNumber ?? null,
+        relatedInvoiceDate: invoice.relatedInvoiceDate ?? null,
         createdAt: now,
         updatedAt: now,
       });
@@ -635,6 +661,10 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
             amount = @amount,
             status = @status,
             dunning_level = @dunningLevel,
+            document_kind = @documentKind,
+            related_invoice_id = @relatedInvoiceId,
+            related_invoice_number = @relatedInvoiceNumber,
+            related_invoice_date = @relatedInvoiceDate,
             updated_at = @updatedAt
           WHERE id = @id
         `,
@@ -658,6 +688,10 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
         amount: invoice.amount,
         status: invoice.status,
         dunningLevel: invoice.dunningLevel ?? 0,
+        documentKind: invoice.documentKind ?? 'invoice',
+        relatedInvoiceId: invoice.relatedInvoiceId ?? null,
+        relatedInvoiceNumber: invoice.relatedInvoiceNumber ?? null,
+        relatedInvoiceDate: invoice.relatedInvoiceDate ?? null,
         updatedAt: now,
       });
     }

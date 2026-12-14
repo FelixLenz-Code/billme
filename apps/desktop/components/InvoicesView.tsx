@@ -6,12 +6,15 @@ import {
   Share2, Check,
   ChevronDown, ArrowUpRight,
   AlertTriangle, Mail, Gavel, CheckCircle, X,
-  Download, Printer, Send, Paperclip, MoreHorizontal, Calendar, User, RefreshCw, Link, ExternalLink, Trash2, LayoutTemplate, Edit3, Euro, ArrowRight
+  Download, Printer, Send, Paperclip, MoreHorizontal, Calendar, User, RefreshCw, Link, ExternalLink, Trash2, LayoutTemplate, Edit3, Euro, ArrowRight, Ban, FileMinus
 } from 'lucide-react';
 import { Badge, Button } from '@billme/ui';
 import { Invoice, InvoiceStatus, AppSettings } from '../types';
 import { MOCK_SETTINGS } from '../data/mockData';
-import { useDeleteInvoiceMutation, useInvoicesQuery, useUpsertInvoiceMutation } from '../hooks/useInvoices';
+import { useCancelInvoiceMutation, useDeleteInvoiceMutation, useInvoicesQuery, useUpsertInvoiceMutation } from '../hooks/useInvoices';
+import { useUiStore } from '../state/uiStore';
+import { useNavigate } from '@tanstack/react-router';
+import { buildCorrectionDocument } from '@billme/server-core/services';
 import { useDeleteOfferMutation, useOffersQuery, useUpsertOfferMutation } from '../hooks/useOffers';
 import { useSettingsQuery } from '../hooks/useSettings';
 import { useClientsQuery } from '../hooks/useClients';
@@ -88,6 +91,12 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
   initialSelectedId,
 }) => {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const setEditingInvoice = useUiStore((s) => s.setEditingInvoice);
+  const cancelInvoice = useCancelInvoiceMutation();
+  const [isCancelOpen, setIsCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [documentType, setDocumentType] = useState<'invoice' | 'offer'>('invoice');
   const [isTypeDropdownOpen, setIsTypeDropdownOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'detail'>('list');
@@ -381,6 +390,133 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
         setTimeout(() => setShowShareToast(false), 5000);
       }
     })();
+  };
+
+  // Issued, regular invoices can be cancelled or corrected (GoBD: never edited/deleted).
+  const canCorrect = (doc: Invoice | null | undefined): boolean =>
+    Boolean(
+      doc &&
+        documentType === 'invoice' &&
+        (doc.documentKind ?? 'invoice') === 'invoice' &&
+        doc.status !== 'draft' &&
+        doc.status !== 'cancelled',
+    );
+
+  const handleConfirmCancel = () => {
+    if (!selectedDocument) return;
+    const reason = cancelReason.trim();
+    if (!reason) {
+      setCancelError('Bitte einen Grund angeben.');
+      return;
+    }
+    cancelInvoice.mutate(
+      { id: selectedDocument.id, reason },
+      {
+        onSuccess: (res) => {
+          setIsCancelOpen(false);
+          setCancelReason('');
+          setCancelError(null);
+          setToastMessage(`Stornorechnung ${res.cancellation.number} erstellt`);
+          setShowShareToast(true);
+          setTimeout(() => setShowShareToast(false), 3000);
+          setSelectedId(res.cancellation.id);
+        },
+        onError: (e) => setCancelError(String(e)),
+      },
+    );
+  };
+
+  // Gutschrift / Rechnungskorrektur: opens a prefilled draft (negated
+  // positions, reference to the original) in the editor; positions that are
+  // not refunded can be removed there.
+  const handleCreateCreditNote = () => {
+    if (!selectedDocument || !canCorrect(selectedDocument)) return;
+    void (async () => {
+      try {
+        const reservation = await ipc.numbers.reserve({ kind: 'invoice' });
+        const draft = buildCorrectionDocument(structuredClone(selectedDocument), {
+          kind: 'credit_note',
+          id: uuidv4(),
+          number: reservation.number,
+          numberReservationId: reservation.reservationId,
+          date: new Date().toISOString().split('T')[0] ?? '',
+        }) as Invoice;
+        const taxMode = resolveInvoiceTaxMode(draft.taxMode, settings);
+        draft.taxSnapshot = calculateInvoiceTaxSnapshot(
+          { items: draft.items, taxMode, taxMeta: draft.taxMeta },
+          settings,
+        );
+        draft.amount = draft.taxSnapshot.grossAmount;
+        setEditingInvoice(draft, 'invoice', 'create');
+        navigate({ to: '/documents/edit' });
+      } catch (e) {
+        setToastMessage(`Gutschrift konnte nicht erstellt werden: ${String(e)}`);
+        setShowShareToast(true);
+        setTimeout(() => setShowShareToast(false), 5000);
+      }
+    })();
+  };
+
+  // Small label for cancellation invoices and credit notes.
+  const renderKindBadge = (doc: Invoice) => {
+    if (!doc.documentKind || doc.documentKind === 'invoice') return null;
+    const label = doc.documentKind === 'cancellation' ? 'Storno' : 'Gutschrift';
+    return (
+      <span className="bg-red-50 text-red-700 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider">
+        {label}
+      </span>
+    );
+  };
+
+  const renderCancelModal = () => {
+    if (!isCancelOpen || !selectedDocument) return null;
+    return (
+      <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[60] flex items-center justify-center p-4">
+        <div className="bg-white rounded-[2rem] shadow-2xl w-full max-w-lg overflow-hidden animate-enter">
+          <div className="p-6 border-b border-gray-100">
+            <h3 className="text-lg font-black">Rechnung {selectedDocument.number} stornieren</h3>
+          </div>
+          <div className="p-6 space-y-4">
+            <p className="text-sm text-gray-600">
+              Es wird eine <strong>Stornorechnung</strong> mit eigener Nummer erstellt, die alle Positionen mit
+              negativen Beträgen enthält und auf diese Rechnung verweist. Die Rechnung selbst bleibt erhalten und
+              wird als „storniert“ markiert. Das lässt sich nicht rückgängig machen.
+            </p>
+            <div>
+              <label className="block text-xs font-bold text-gray-500 mb-1">Grund (Pflicht)</label>
+              <textarea
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                rows={3}
+                placeholder="z.B. Auftrag storniert, falscher Empfänger …"
+                className="w-full bg-gray-50 border border-gray-200 rounded-2xl p-4 text-sm outline-none focus:ring-2 focus:ring-accent resize-none"
+              />
+            </div>
+            {cancelError && <p className="text-sm text-error">{cancelError}</p>}
+          </div>
+          <div className="p-6 border-t border-gray-100 bg-gray-50 flex justify-end gap-3">
+            <button
+              onClick={() => {
+                setIsCancelOpen(false);
+                setCancelReason('');
+                setCancelError(null);
+              }}
+              disabled={cancelInvoice.isPending}
+              className="px-4 py-2 bg-white border border-gray-200 text-black rounded-full text-xs font-bold hover:bg-gray-50 transition-colors"
+            >
+              Abbrechen
+            </button>
+            <button
+              onClick={handleConfirmCancel}
+              disabled={cancelInvoice.isPending || cancelReason.trim().length === 0}
+              className="px-4 py-2 bg-black text-white rounded-full text-xs font-bold hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+            >
+              <Ban size={16} /> {cancelInvoice.isPending ? 'Storniere…' : 'Stornieren'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   const switchDocumentType = (type: 'invoice' | 'offer') => {
@@ -983,6 +1119,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
               {renderEmailModal()}
               {renderPaymentModal()}
               {renderPaymentDeleteModal()}
+              {renderCancelModal()}
 
               {/* Toast Notification */}
               {showShareToast && (
@@ -1018,6 +1155,12 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                            </div>
                            <div className="flex items-center gap-3">
                                 <Badge status={selectedDocument.status} />
+                                {renderKindBadge(selectedDocument)}
+                                {selectedDocument.relatedInvoiceNumber && (
+                                    <span className="text-xs font-bold text-gray-500">
+                                        {selectedDocument.documentKind === 'cancellation' ? 'Storno zu' : 'Korrektur zu'} Rechnung {selectedDocument.relatedInvoiceNumber}
+                                    </span>
+                                )}
                                 {documentType === 'offer' && (
                                     <span className="bg-purple-100 text-purple-700 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider">Angebot</span>
                                 )}
@@ -1167,6 +1310,23 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                             >
                               <Share2 size={14} /> Zahlungslink kopieren
                             </button>
+                            {canCorrect(selectedDocument) && (
+                              <>
+                                <div className="my-1 border-t border-gray-100" />
+                                <button
+                                  onClick={() => { setIsToolbarOverflowOpen(false); handleCreateCreditNote(); }}
+                                  className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-xl flex items-center gap-2 transition-colors"
+                                >
+                                  <FileMinus size={14} /> Gutschrift erstellen
+                                </button>
+                                <button
+                                  onClick={() => { setIsToolbarOverflowOpen(false); setCancelError(null); setIsCancelOpen(true); }}
+                                  className="w-full text-left px-3 py-2 text-sm text-error hover:bg-error-bg rounded-xl flex items-center gap-2 transition-colors"
+                                >
+                                  <Ban size={14} /> Stornieren…
+                                </button>
+                              </>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1486,6 +1646,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
           <div className="p-6 space-y-4">
             <div className="bg-error-bg border border-error/30 rounded-2xl p-4 text-sm text-error">
               Diese Aktion kann nicht rückgängig gemacht werden. Es wird ein Audit-Eintrag geschrieben.
+              {documentType === 'invoice' && (
+                <> Bei Rechnungen werden nur Entwürfe gelöscht – ausgestellte Rechnungen werden storniert (Aktion „Stornieren…“ in der Rechnung).</>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-gray-500 mb-1">Grund (Pflicht)</label>
@@ -1518,7 +1681,13 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
 
                   setIsBulkDeleting(true);
                   try {
-                    const ids = Array.from(selectedIds);
+                    const selected = Array.from(selectedIds);
+                    // GoBD: only invoice drafts can be deleted; issued invoices are cancelled.
+                    const ids =
+                      documentType === 'invoice'
+                        ? selected.filter((id) => invoices.find((inv) => inv.id === id)?.status === 'draft')
+                        : selected;
+                    const skipped = selected.length - ids.length;
                     setToastMessage(`Lösche ${ids.length} Einträge...`);
                     setShowShareToast(true);
 
@@ -1531,7 +1700,11 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                     setIsBulkDeleteOpen(false);
                     setBulkDeleteReason('');
 
-                    setToastMessage(`${ids.length} Einträge gelöscht`);
+                    setToastMessage(
+                      skipped > 0
+                        ? `${ids.length} Entwürfe gelöscht, ${skipped} ausgestellte Rechnungen übersprungen (bitte einzeln stornieren)`
+                        : `${ids.length} Einträge gelöscht`,
+                    );
                     setTimeout(() => setShowShareToast(false), 3000);
                   } catch (e) {
                     setToastMessage(`Löschen fehlgeschlagen: ${String(e)}`);
@@ -1797,6 +1970,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                       <div className="min-w-0">
                           <p className="font-bold text-lg text-gray-900 flex items-center gap-2 flex-wrap">
                               <span className="truncate">{doc.number}</span>
+                              {renderKindBadge(doc)}
                               {getDunningBadge(doc.dunningLevel)}
                           </p>
                           <p className="text-xs font-bold text-gray-400 truncate">{doc.client}</p>

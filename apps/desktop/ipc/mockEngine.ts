@@ -13,6 +13,8 @@ import type {
 } from '../types';
 import type { IpcArgs, IpcInput, IpcResult, IpcRouteKey } from './contract';
 import {
+  assertCorrectable,
+  buildCorrectionDocument,
   calculateInvoiceTaxSnapshot,
   chooseDefaultBillingAddress,
   chooseDefaultBillingEmail,
@@ -270,8 +272,32 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
     case 'invoices:delete': {
       const { id } = args as IpcArgs<'invoices:delete'>;
       const idx = invoices.findIndex((i) => i.id === id);
+      if (idx >= 0 && invoices[idx]!.status !== 'draft') {
+        throw new Error('Ausgestellte Rechnungen können nicht gelöscht werden. Bitte stornieren.');
+      }
       if (idx >= 0) invoices.splice(idx, 1);
       return { ok: true } as IpcResult<K>;
+    }
+    case 'invoices:cancel': {
+      const { id } = args as IpcArgs<'invoices:cancel'>;
+      const idx = invoices.findIndex((i) => i.id === id);
+      if (idx < 0) throw new Error('Rechnung nicht gefunden.');
+      const original = invoices[idx]!;
+      assertCorrectable(original, 'cancellation');
+      const reservation = reserveNumber('invoice');
+      const cancellation = normalizeInvoiceTaxData(
+        buildCorrectionDocument(structuredClone(original), {
+          kind: 'cancellation',
+          id: `storno-${Date.now()}`,
+          number: reservation.number,
+          date: toIsoDate(new Date()),
+        }),
+      );
+      delete cancellation.numberReservationId;
+      finalizeNumber(reservation.reservationId, cancellation.id);
+      invoices[idx] = { ...original, status: 'cancelled' };
+      invoices.unshift(cancellation);
+      return structuredClone({ cancellation, original: invoices[idx + 1] }) as IpcResult<K>;
     }
 
     case 'offers:list':
