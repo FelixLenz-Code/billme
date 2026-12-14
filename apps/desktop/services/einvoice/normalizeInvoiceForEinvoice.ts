@@ -16,6 +16,11 @@ type NormalizedAddress = {
 
 export type NormalizedEinvoice = {
   invoiceNumber: string;
+  // 380 = commercial invoice, 381 = credit note (used for cancellation
+  // invoices and credit notes; amounts are then stated positive).
+  typeCode: '380' | '381';
+  // BT-25/BT-26: invoice a credit note refers to.
+  precedingInvoice?: { number: string; issueDate?: string };
   issueDate: string; // YYYY-MM-DD
   dueDate: string; // YYYY-MM-DD
   currency: 'EUR';
@@ -154,9 +159,14 @@ export const normalizeInvoiceForEinvoice = (
   assertRequired('Käufer PLZ', buyer.postalCode);
   assertRequired('Käufer Ort', buyer.city);
 
+  // Cancellation invoices and credit notes carry negative amounts in Billme;
+  // as e-invoice type 381 (credit note) they are stated with inverted sign.
+  const isCorrection = Boolean(invoice.documentKind && invoice.documentKind !== 'invoice');
+  const sign = isCorrection ? -1 : 1;
+
   const lines = (invoice.items ?? []).map((item, idx) => {
-    const quantity = toAmount(item.quantity) || 1;
-    const netLineTotal = round2(toAmount(item.total));
+    const quantity = sign * (toAmount(item.quantity) || 1);
+    const netLineTotal = round2(sign * toAmount(item.total));
     const netUnitPrice = round2(quantity === 0 ? 0 : netLineTotal / quantity);
     const taxRate = defaultTaxRate;
     return {
@@ -186,6 +196,14 @@ export const normalizeInvoiceForEinvoice = (
 
   return {
     invoiceNumber: invoice.number.trim(),
+    typeCode: isCorrection ? '381' : '380',
+    precedingInvoice:
+      isCorrection && invoice.relatedInvoiceNumber
+        ? {
+            number: invoice.relatedInvoiceNumber,
+            issueDate: invoice.relatedInvoiceDate ? toIsoDate(invoice.relatedInvoiceDate, 'relatedInvoiceDate') : undefined,
+          }
+        : undefined,
     issueDate: toIsoDate(invoice.date, 'date'),
     dueDate: toIsoDate(invoice.dueDate, 'dueDate'),
     currency: 'EUR',

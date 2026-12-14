@@ -220,9 +220,24 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
                     <ArrowLeft size={14} /> Zurück zur Übersicht
                 </button>
                 <h2 className="text-xl font-black text-gray-900">
-                  {templateType === 'offer' ? 'Angebot' : 'Rechnung'} {mode === 'create' ? 'erstellen' : 'bearbeiten'}
+                  {templateType === 'offer'
+                    ? 'Angebot'
+                    : formData.documentKind === 'credit_note'
+                      ? 'Gutschrift'
+                      : formData.documentKind === 'cancellation'
+                        ? 'Stornorechnung'
+                        : 'Rechnung'}{' '}
+                  {mode === 'create' ? 'erstellen' : 'bearbeiten'}
                 </h2>
-                <p className="text-gray-500 text-sm">{formData.number}</p>
+                <p className="text-gray-500 text-sm">
+                  {formData.number}
+                  {formData.relatedInvoiceNumber ? ` · zu Rechnung ${formData.relatedInvoiceNumber}` : ''}
+                </p>
+                {formData.documentKind === 'credit_note' && (
+                  <p className="mt-1 text-xs text-gray-500">
+                    Positionen mit negativer Menge werden gutgeschrieben. Nicht erstattete Positionen einfach entfernen.
+                  </p>
+                )}
                 {saveError ? (
                   <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
                     {saveError}

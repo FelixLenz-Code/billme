@@ -229,6 +229,10 @@ export const deleteInvoice = (
   if (!before) {
     throw new Error('Invoice not found');
   }
+  // GoBD: issued invoices are kept; they are corrected by a cancellation.
+  if (before.status !== 'draft') {
+    throw new Error('Ausgestellte Rechnungen können nicht gelöscht werden. Bitte stornieren.');
+  }
 
   dependencies.invoiceRepo.remove(scope, params.id);
   dependencies.auditLog.append(scope, {
@@ -614,4 +618,41 @@ export const syncPublishedOfferDecisionsFromPortal = async (
   }
 
   return updatedCount;
+};
+
+// Saves a prepared cancellation invoice and marks the original as cancelled,
+// both audited. Run inside one transaction.
+export const cancelInvoice = (
+  scope: TenantScope,
+  dependencies: InvoiceDomainDependencies,
+  params: { cancellation: Invoice; reason: string; actor?: AuditActor },
+): { cancellation: Invoice; original: Invoice } => {
+  const reason = requireReason(params.reason, 'Cancellation reason is required');
+  const originalId = params.cancellation.relatedInvoiceId;
+  if (params.cancellation.documentKind !== 'cancellation' || !originalId) {
+    throw new Error('Keine gültige Stornorechnung.');
+  }
+  const original = dependencies.invoiceRepo.getById(scope, originalId);
+  if (!original) throw new Error('Invoice not found');
+  if ((original.documentKind ?? 'invoice') !== 'invoice') {
+    throw new Error('Nur normale Rechnungen können storniert werden.');
+  }
+  if (original.status === 'draft') {
+    throw new Error('Entwürfe werden gelöscht, nicht storniert.');
+  }
+  if (original.status === 'cancelled') {
+    throw new Error('Diese Rechnung ist bereits storniert.');
+  }
+
+  const cancellation = upsertInvoice(scope, dependencies, {
+    invoice: params.cancellation,
+    reason: `Stornorechnung zu ${original.number}: ${reason}`,
+    actor: params.actor,
+  });
+  const cancelledOriginal = upsertInvoice(scope, dependencies, {
+    invoice: { ...original, status: 'cancelled' },
+    reason: `Storniert durch ${cancellation.number}: ${reason}`,
+    actor: params.actor,
+  });
+  return { cancellation, original: cancelledOriginal };
 };

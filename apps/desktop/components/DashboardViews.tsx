@@ -7,6 +7,7 @@ import {
     PieChart, ArrowLeft, ArrowDownLeft, Search, Link, X, LayoutTemplate, Settings2, Trash2
 } from 'lucide-react';
 import { Button } from '@billme/ui';
+import { RevenueLimitsCard } from './RevenueLimitsCard';
 import { Invoice, AppSettings } from '../types';
 import { useInvoicesQuery } from '../hooks/useInvoices';
 import { useQueryClient } from '@tanstack/react-query';
@@ -410,6 +411,7 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pb-8">
       
       {/* 1. Dark Card - Open Invoices / Liquidity */}
+      <div className="md:col-span-2 xl:col-span-3"><RevenueLimitsCard compact /></div>
       <div className="bg-[#1c1c1c] rounded-[2.5rem] p-8 text-white relative overflow-hidden min-h-[420px] flex flex-col justify-between group shadow-xl animate-enter premium-hover">
          {/* Decorative elements */}
          <div className="absolute top-0 right-0 w-64 h-64 bg-accent rounded-full blur-[100px] opacity-10 group-hover:opacity-20 transition-opacity duration-700"></div>

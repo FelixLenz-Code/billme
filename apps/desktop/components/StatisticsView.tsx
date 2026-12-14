@@ -1,3 +1,4 @@
+import { RevenueLimitsCard } from './RevenueLimitsCard';
 import { Button } from '@billme/ui';
 
 import React, { useState, useMemo } from 'react';
@@ -162,6 +163,7 @@ export const StatisticsView: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6 h-full pb-8">
+      <RevenueLimitsCard />
       
       {/* Header & Filter */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-[2.5rem] p-6 shadow-sm">

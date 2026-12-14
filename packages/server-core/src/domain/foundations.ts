@@ -295,12 +295,23 @@ export type BillingDocumentBase = z.infer<typeof billingDocumentBaseSchema>;
 export const invoiceStatusSchema = z.enum(['paid', 'open', 'overdue', 'draft', 'cancelled']);
 export type InvoiceStatus = z.infer<typeof invoiceStatusSchema>;
 
+// invoice: regular invoice. cancellation: Stornorechnung (voids a whole
+// invoice, negative amounts). credit_note: Gutschrift/Rechnungskorrektur
+// (partial correction, negative amounts).
+export const invoiceDocumentKindSchema = z.enum(['invoice', 'cancellation', 'credit_note']);
+export type InvoiceDocumentKind = z.infer<typeof invoiceDocumentKindSchema>;
+
 export const invoiceSchema = billingDocumentBaseSchema.extend({
   kind: z.literal('invoice'),
   dueDate: isoDateSchema,
   servicePeriod: z.string().optional(),
   status: invoiceStatusSchema,
   dunningLevel: z.number().int().nonnegative().optional(),
+  documentKind: invoiceDocumentKindSchema.optional(),
+  // Invoice a cancellation/credit note refers to.
+  relatedInvoiceId: z.string().optional(),
+  relatedInvoiceNumber: z.string().optional(),
+  relatedInvoiceDate: z.string().optional(),
   payments: z.array(paymentSchema).default([]),
 });
 export type Invoice = z.infer<typeof invoiceSchema>;

@@ -232,7 +232,12 @@ export const processDunningRun = async <TSettings extends DunningSettings>(
     throw new Error('No dunning levels are enabled');
   }
 
-  const overdueInvoices = (await dependencies.invoiceRepo.list(scope)).filter((invoice) => invoice.status === 'overdue');
+  // Only regular invoices with an amount due are dunned (never cancellation
+  // invoices or credit notes, which carry negative amounts).
+  const overdueInvoices = (await dependencies.invoiceRepo.list(scope)).filter(
+    (invoice) =>
+      invoice.status === 'overdue' && (invoice.documentKind ?? 'invoice') === 'invoice' && invoice.amount > 0,
+  );
   if (overdueInvoices.length === 0) {
     return result;
   }

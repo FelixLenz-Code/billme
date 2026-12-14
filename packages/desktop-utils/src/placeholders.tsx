@@ -9,6 +9,9 @@ type InvoiceItemLike = {
 
 export type InvoiceLike = {
   number: string;
+  documentKind?: 'invoice' | 'cancellation' | 'credit_note';
+  relatedInvoiceNumber?: string;
+  relatedInvoiceDate?: string;
   date?: string;
   dueDate?: string;
   servicePeriod?: string;
@@ -80,6 +83,8 @@ export const VARIABLE_GROUPS = [
       { key: 'invoice.date', label: 'Datum', description: 'Rechnungsdatum' },
       { key: 'invoice.dueDate', label: 'Fälligkeit', description: 'Fälligkeitsdatum' },
       { key: 'invoice.servicePeriod', label: 'Leistungszeitraum', description: 'Datum der Leistung' },
+      { key: 'invoice.title', label: 'Dokumenttitel', description: 'Rechnung / Stornorechnung / Gutschrift' },
+      { key: 'invoice.reference', label: 'Bezug', description: 'Bei Storno/Gutschrift: „zu Rechnung Nr. … vom …“' },
     ]
   },
   {
@@ -149,8 +154,38 @@ const formatCurrency = (amount: number) => {
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
-export const replacePlaceholders = (text: string, invoice: InvoiceLike, settings: AppSettingsLike): string => {
-  if (!text) return '';
+export const documentTitle = (invoice: Pick<InvoiceLike, 'documentKind'>): string =>
+  invoice.documentKind === 'cancellation'
+    ? 'Stornorechnung'
+    : invoice.documentKind === 'credit_note'
+      ? 'Gutschrift'
+      : 'Rechnung';
+
+export const documentReference = (
+  invoice: Pick<InvoiceLike, 'documentKind' | 'relatedInvoiceNumber' | 'relatedInvoiceDate'>,
+): string => {
+  if (!invoice.documentKind || invoice.documentKind === 'invoice' || !invoice.relatedInvoiceNumber) return '';
+  const prefix = invoice.documentKind === 'cancellation' ? 'Storno zu Rechnung' : 'Korrektur zu Rechnung';
+  const date = invoice.relatedInvoiceDate ? ` vom ${formatDate(invoice.relatedInvoiceDate)}` : '';
+  return `${prefix} Nr. ${invoice.relatedInvoiceNumber}${date}`;
+};
+
+// Existing templates say "Rechnung {{invoice.number}}" and have no reference
+// line. For cancellation invoices / credit notes the title word is replaced
+// and the reference is added below the invoice number line, so the document
+// identifies itself correctly without template changes.
+export const adaptTextForDocumentKind = (text: string, invoice: InvoiceLike): string => {
+  if (!invoice.documentKind || invoice.documentKind === 'invoice') return text;
+  let out = text.replace(/^Rechnung(?=\s+\{\{\s*invoice\.number\s*\}\})/gm, documentTitle(invoice));
+  if (!out.includes('invoice.reference')) {
+    out = out.replace(/^(Rechnungs-?Nr\.?:?\s*\{\{\s*invoice\.number\s*\}\}.*)$/m, '$1\n{{invoice.reference}}');
+  }
+  return out;
+};
+
+export const replacePlaceholders = (rawText: string, invoice: InvoiceLike, settings: AppSettingsLike): string => {
+  if (!rawText) return '';
+  const text = adaptTextForDocumentKind(rawText, invoice);
 
   const net = round2(invoice.items.reduce((acc, item) => acc + item.total, 0));
   const taxSnapshot =
@@ -191,6 +226,8 @@ export const replacePlaceholders = (text: string, invoice: InvoiceLike, settings
 
   const dataMap: Record<string, string> = {
     'invoice.number': invoice.number,
+    'invoice.title': documentTitle(invoice),
+    'invoice.reference': documentReference(invoice),
     'invoice.date': formatDate(invoice.date),
     'invoice.dueDate': formatDate(invoice.dueDate),
     'invoice.servicePeriod': formatMonthYear(invoice.servicePeriod || invoice.date),

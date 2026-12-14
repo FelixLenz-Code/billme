@@ -81,6 +81,11 @@ export const runMigrations = (db: Database.Database): void => {
   addColumnIfMissing(db, 'invoices', 'tax_mode', 'TEXT');
   addColumnIfMissing(db, 'invoices', 'tax_meta_json', 'TEXT');
   addColumnIfMissing(db, 'invoices', 'tax_snapshot_json', 'TEXT');
+  // Cancellation invoices (Storno) and credit notes (Gutschrift).
+  addColumnIfMissing(db, 'invoices', 'document_kind', "TEXT NOT NULL DEFAULT 'invoice'");
+  addColumnIfMissing(db, 'invoices', 'related_invoice_id', 'TEXT');
+  addColumnIfMissing(db, 'invoices', 'related_invoice_number', 'TEXT');
+  addColumnIfMissing(db, 'invoices', 'related_invoice_date', 'TEXT');
 
   // Offers: structured address snapshots
   addColumnIfMissing(db, 'offers', 'billing_address_json', 'TEXT');

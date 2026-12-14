@@ -85,6 +85,10 @@ export const invoiceSchema = z.object({
   amount: z.number(),
   status: z.enum(['paid', 'open', 'overdue', 'draft', 'cancelled']),
   dunningLevel: z.number().optional(),
+  documentKind: z.enum(['invoice', 'cancellation', 'credit_note']).optional(),
+  relatedInvoiceId: z.string().optional(),
+  relatedInvoiceNumber: z.string().optional(),
+  relatedInvoiceDate: z.string().optional(),
   items: z.array(invoiceItemSchema),
   payments: z.array(paymentSchema),
   history: z.array(z.object({ date: z.string(), action: z.string() })).optional(),
@@ -483,6 +487,15 @@ export const appSettingsSchema = z.object({
       recurringEnabled: false,
       recurringRunTime: '03:00',
     }),
+  // Personal revenue thresholds (calendar year, issued invoices).
+  revenueAlerts: z
+    .object({
+      enabled: z.boolean().default(true),
+      thresholds: z.array(z.number().positive()).max(10).default([5000, 12000, 24000]),
+      // year -> highest threshold the user has already acknowledged
+      acknowledged: z.record(z.string(), z.number()).default({}),
+    })
+    .default({ enabled: true, thresholds: [5000, 12000, 24000], acknowledged: {} }),
   dashboard: z
     .object({
       monthlyRevenueGoal: z.number().default(30000),

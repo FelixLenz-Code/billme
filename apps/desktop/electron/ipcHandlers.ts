@@ -5,7 +5,7 @@ import type Database from 'better-sqlite3';
 import type { DocumentTemplateKind, Invoice } from '../types';
 import { logger } from '../utils/logger';
 import { closeDb, getDb, getDbPath, initDb } from '../db/connection';
-import { createInvoiceFromOffer, deleteInvoice, listInvoices, upsertInvoice } from '../db/invoicesRepo';
+import { cancelInvoice, createInvoiceFromOffer, deleteInvoice, listInvoices, upsertInvoice } from '../db/invoicesRepo';
 import {
   deleteOffer,
   getOffer,
@@ -137,6 +137,12 @@ export const registerIpcHandlers = (
     const db = requireDb();
     const settings = requireSettings(db);
     return upsertInvoice(db, normalizeInvoiceTaxData(invoice as Invoice, settings), reason);
+  });
+
+  register(ipcMain, 'invoices:cancel', ({ id, reason }) => {
+    const db = requireDb();
+    const settings = requireSettings(db);
+    return cancelInvoice(db, id, reason, (doc) => normalizeInvoiceTaxData(doc, settings));
   });
 
   register(ipcMain, 'invoices:delete', ({ id, reason }) => {
