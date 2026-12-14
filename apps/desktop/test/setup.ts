@@ -43,7 +43,6 @@ const mockIpcApi = {
   'finance:updateAccount': vi.fn(),
   'finance:deleteAccount': vi.fn(),
   'finance:listTransactions': vi.fn(),
-  'finance:importCsv': vi.fn(),
   'finance:linkTransaction': vi.fn(),
   'finance:unlinkTransaction': vi.fn(),
   'finance:findInvoiceMatches': vi.fn(),

@@ -262,46 +262,6 @@ const BASE_OFFER = {
   acceptedUserAgent: 'Playwright E2E',
 };
 
-const BASE_ACCOUNT = {
-  id: 'acc1',
-  name: 'Hauptgeschaeftskonto',
-  iban: 'DE12345678901234567890',
-  balance: 124500,
-  defaultSkrAccountNumber: '1200',
-  type: 'bank',
-  color: 'bg-white',
-  transactions: [
-    {
-      id: 'tx-1',
-      date: '2026-02-02',
-      amount: 3450.5,
-      type: 'income',
-      counterparty: 'StartUp Berlin AG',
-      purpose: 'Gutschrift',
-      status: 'booked',
-    },
-    {
-      id: 'tx-2',
-      date: '2026-02-05',
-      amount: -49.9,
-      type: 'expense',
-      counterparty: 'Adobe Systems',
-      purpose: 'Creative Cloud Abo',
-      status: 'booked',
-    },
-    {
-      id: 'tx-3',
-      date: '2026-01-20',
-      amount: 1250,
-      type: 'income',
-      counterparty: 'Musterfirma GmbH',
-      purpose: 'Rechnung RE-2026-001',
-      linkedInvoiceId: 'inv-paid-1',
-      status: 'booked',
-    },
-  ],
-};
-
 const BASE_RECURRING = {
   id: 'rec-seed-1',
   clientId: 'c1',
@@ -511,9 +471,6 @@ export async function seedDesktopData(page, options = {}) {
     offer: BASE_OFFER,
   });
 
-  await invokeDesktopIpc(page, 'accounts:upsert', {
-    account: BASE_ACCOUNT,
-  });
 
   await invokeDesktopIpc(page, 'recurring:upsert', {
     profile: BASE_RECURRING,

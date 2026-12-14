@@ -627,21 +627,6 @@ export const ipcRoutes = {
     result: okSchema,
   },
 
-  'accounts:list': {
-    channel: 'accounts:list',
-    args: z.undefined(),
-    result: z.array(accountSchema),
-  },
-  'accounts:upsert': {
-    channel: 'accounts:upsert',
-    args: upsertAccountPayloadSchema,
-    result: accountSchema,
-  },
-  'accounts:delete': {
-    channel: 'accounts:delete',
-    args: deleteByIdSchema,
-    result: okSchema,
-  },
 
   'recurring:list': {
     channel: 'recurring:list',
@@ -777,11 +762,6 @@ export const ipcRoutes = {
     result: shellOpenExternalResultSchema,
   },
 
-  'dialog:pickCsv': {
-    channel: 'dialog:pickCsv',
-    args: dialogPickCsvArgsSchema,
-    result: dialogPickCsvResultSchema,
-  },
 
   'dialog:pickDirectory': {
     channel: 'dialog:pickDirectory',
@@ -801,72 +781,7 @@ export const ipcRoutes = {
     result: dialogPickSaveFileResultSchema,
   },
 
-  'finance:importPreview': {
-    channel: 'finance:importPreview',
-    args: financeImportPreviewSchema,
-    result: financeImportPreviewResultSchema,
-  },
-  'finance:importCommit': {
-    channel: 'finance:importCommit',
-    args: financeImportCommitSchema,
-    result: financeImportCommitResultSchema,
-  },
-  'finance:listImportBatches': {
-    channel: 'finance:listImportBatches',
-    args: listImportBatchesArgsSchema,
-    result: z.array(importBatchSchema),
-  },
-  'finance:getImportBatchDetails': {
-    channel: 'finance:getImportBatchDetails',
-    args: getImportBatchDetailsArgsSchema,
-    result: importBatchDetailsSchema,
-  },
-  'finance:rollbackImportBatch': {
-    channel: 'finance:rollbackImportBatch',
-    args: rollbackImportBatchArgsSchema,
-    result: rollbackImportBatchResultSchema,
-  },
 
-  'eur:getReport': {
-    channel: 'eur:getReport',
-    args: eurGetReportArgsSchema,
-    result: eurReportResultSchema,
-  },
-  'eur:listItems': {
-    channel: 'eur:listItems',
-    args: eurListItemsArgsSchema,
-    result: z.array(eurListItemSchema),
-  },
-  'eur:upsertClassification': {
-    channel: 'eur:upsertClassification',
-    args: eurUpsertClassificationArgsSchema,
-    result: eurClassificationSchema,
-  },
-  'eur:exportCsv': {
-    channel: 'eur:exportCsv',
-    args: eurExportCsvArgsSchema,
-    result: z.string(),
-  },
-  'eur:exportPdf': {
-    channel: 'eur:exportPdf',
-    args: eurExportPdfArgsSchema,
-    result: eurExportPdfResultSchema,
-  },
-  'eur:listRules': {
-    channel: 'eur:listRules',
-    args: eurListRulesArgsSchema,
-    result: z.array(eurRuleSchema),
-  },
-  'eur:upsertRule': {
-    channel: 'eur:upsertRule',
-    args: eurUpsertRuleArgsSchema,
-    result: eurRuleSchema,
-  },
-  'eur:deleteRule': {
-    channel: 'eur:deleteRule',
-    args: eurDeleteRuleArgsSchema,
-    result: okSchema,
-  },
 
   'portal:health': {
     channel: 'portal:health',
@@ -957,26 +872,6 @@ export const ipcRoutes = {
     result: sendEmailResultSchema,
   },
 
-  'transactions:list': {
-    channel: 'transactions:list',
-    args: listTransactionsFiltersSchema,
-    result: z.array(transactionSchema),
-  },
-  'transactions:findMatches': {
-    channel: 'transactions:findMatches',
-    args: findMatchesForTransactionSchema,
-    result: findMatchesResultSchema,
-  },
-  'transactions:link': {
-    channel: 'transactions:link',
-    args: linkTransactionSchema,
-    result: linkTransactionResultSchema,
-  },
-  'transactions:unlink': {
-    channel: 'transactions:unlink',
-    args: unlinkTransactionSchema,
-    result: z.object({ success: z.boolean() }),
-  },
 
   'dunning:manualRun': {
     channel: 'dunning:manualRun',
