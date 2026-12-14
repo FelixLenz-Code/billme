@@ -76,7 +76,8 @@ export const exportPdf = async (params: {
     pageSize: 'A4',
     landscape: false,
     printBackground: true,
-    marginsType: 0,
+    // Default margins. (The old `marginsType: 0` meant the same but no longer
+    // exists in Electron's API and was silently ignored.)
   });
 
   const bytes = new Uint8Array(buffer);
@@ -139,7 +140,8 @@ export const exportEurPdf = async (params: {
     pageSize: 'A4',
     landscape: false,
     printBackground: true,
-    marginsType: 0,
+    // Default margins. (The old `marginsType: 0` meant the same but no longer
+    // exists in Electron's API and was silently ignored.)
   });
 
   fs.writeFileSync(destPath, new Uint8Array(buffer));
