@@ -429,6 +429,14 @@ export async function launchDesktopApp(options = {}) {
     },
   });
 
+  // In CI (or with E2E_ELECTRON_LOGS=1) forward the Electron main process
+  // output: Playwright swallows it, which hides startup crashes.
+  if (process.env.CI || process.env.E2E_ELECTRON_LOGS === '1') {
+    const child = launchedApp.process();
+    child.stdout?.on('data', (chunk) => process.stdout.write(`[electron] ${chunk}`));
+    child.stderr?.on('data', (chunk) => process.stderr.write(`[electron:err] ${chunk}`));
+  }
+
   const page = await launchedApp.firstWindow();
   await page.waitForLoadState('domcontentloaded');
   await page.waitForFunction(() => Boolean(window.billmeApi));
