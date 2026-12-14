@@ -411,7 +411,11 @@ export async function launchDesktopApp(options = {}) {
   const app = options.app ?? 'desktop';
   const { cwd, rendererRoot } = appConfig(app);
   const rendererServer = await startStaticServer(rendererRoot);
-  const userDataDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), `billme-${app}-e2e-`));
+  // Pass options.userDataDir to start again with the same config/data
+  // (e.g. after the app exited itself); such a folder is not deleted on close.
+  const ownsUserDataDir = !options.userDataDir;
+  const userDataDir =
+    options.userDataDir ?? (await fs.promises.mkdtemp(path.join(os.tmpdir(), `billme-${app}-e2e-`)));
   const cacheDir = path.join(userDataDir, 'cache');
   await fs.promises.mkdir(cacheDir, { recursive: true });
 
@@ -448,9 +452,10 @@ export async function launchDesktopApp(options = {}) {
     userDataDir,
     targetApp: app,
     close: async () => {
-      await launchedApp.close();
+      // The app may already have exited on its own (data folder moved/restored).
+      await launchedApp.close().catch(() => undefined);
       await rendererServer.close();
-      await fs.promises.rm(userDataDir, { recursive: true, force: true });
+      if (ownsUserDataDir) await fs.promises.rm(userDataDir, { recursive: true, force: true });
     },
   };
 }

@@ -29,7 +29,9 @@ Environment variables:
 - `PORT` (default `3001`)
 - `PUBLIC_BASE_URL` (optional, used for generated links)
 - `PUBLISH_API_KEY` (optional, protects publish endpoints with `x-api-key`)
-- `REQUIRE_PUBLISH_API_KEY` (optional, default `true` in `NODE_ENV=production`; when enabled and no key is set, publish endpoints return `503 publish_api_key_required`)
+- `REQUIRE_PUBLISH_API_KEY` (optional, default `true`; accepts `true/false/1/0/yes/no/on/off`; when enabled and no key is set, publish endpoints return `503 publish_api_key_required`)
+- `CLIENT_IP_SOURCE` (optional, default `socket`): where the client IP for rate limiting comes from. `socket` = TCP peer address (no proxy). Behind a reverse proxy that appends the client IP use `x-forwarded-for` (the **last** entry is used; earlier entries are client-controlled). The Docker Compose setup defaults to `x-forwarded-for`; Cloudflare Workers always use `CF-Connecting-IP`.
+- `MAX_PDF_MB` (optional, default `20`): largest accepted PDF upload; larger uploads get `413 pdf_too_large`.
 - `DATABASE_PATH` (default `./data/offer-portal.sqlite`)
 - `STORAGE_DIR` (default `./storage`)
 - `STORAGE_MODE` (`memory` or `sqlite`, default `memory`)

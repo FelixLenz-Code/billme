@@ -1,4 +1,4 @@
-import { createApp } from './app';
+import { createApp, parseBooleanFlag } from './app';
 import { createMemoryOfferStore, createMemoryPdfStore } from './storage/memory';
 import { createWorkerD1OfferStore, createWorkerR2PdfStore, type WorkerEnv } from './storage/workerD1';
 
@@ -19,10 +19,9 @@ export default {
         publishApiKey: env.PUBLISH_API_KEY,
         publicBaseUrl: env.PUBLIC_BASE_URL,
         // Fail closed by default: require an API key unless explicitly disabled.
-        requirePublishApiKey:
-          typeof env.REQUIRE_PUBLISH_API_KEY === 'string'
-            ? !['0', 'false', 'no', 'off'].includes(env.REQUIRE_PUBLISH_API_KEY.toLowerCase())
-            : true,
+        requirePublishApiKey: parseBooleanFlag(env.REQUIRE_PUBLISH_API_KEY, true),
+        // Cloudflare sets CF-Connecting-IP itself.
+        clientIpSource: 'cf-connecting-ip',
       },
     });
     return app.fetch(request, env, ctx);

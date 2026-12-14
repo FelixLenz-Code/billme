@@ -8,7 +8,9 @@ import { appSettingsSchema } from '../ipc/schemas';
 import {
   BACKUP_PREFIX,
   pruneBackups,
+  resolveRcloneBinary,
   uploadWebdav,
+  validateRcloneRemote,
   withinMinInterval,
   type BackupSettings,
 } from './backupRunner';
@@ -176,5 +178,23 @@ describe('appSettingsSchema backup round-trip', () => {
     expect(parsed.backup?.target).toBe('webdav');
     expect(parsed.backup?.directory).toBe('/tmp/backups');
     expect(parsed.backup?.webdav?.url).toBe('https://cloud.example.com/dav/');
+  });
+});
+
+describe('rclone settings validation', () => {
+  it('only starts an executable named rclone', () => {
+    expect(resolveRcloneBinary(undefined)).toBe('rclone');
+    expect(resolveRcloneBinary('  ')).toBe('rclone');
+    expect(resolveRcloneBinary('/usr/local/bin/rclone')).toBe('/usr/local/bin/rclone');
+    expect(() => resolveRcloneBinary('/bin/sh')).toThrow(/rclone/);
+    expect(resolveRcloneBinary('rclone')).toBe('rclone');
+    expect(() => resolveRcloneBinary('bin/rclone')).toThrow(/absoluter Pfad/);
+    expect(() => resolveRcloneBinary('/tmp/evil-rclone.sh')).toThrow(/rclone/);
+  });
+
+  it('rejects remotes that would be parsed as options', () => {
+    expect(validateRcloneRemote(' nextcloud:billme ')).toBe('nextcloud:billme');
+    expect(() => validateRcloneRemote('--config=/tmp/evil')).toThrow(/Ungültig/);
+    expect(() => validateRcloneRemote('')).toThrow(/nicht konfiguriert/);
   });
 });

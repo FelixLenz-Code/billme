@@ -167,16 +167,39 @@ export const uploadWebdav = async (filePath: string, config: WebdavConfig): Prom
   }
 };
 
+// The rclone binary and remote come from settings the renderer can write.
+// Only an executable actually named "rclone" may be started, and the remote
+// must not be parsed as an option (e.g. "--config=…").
+export const resolveRcloneBinary = (configured: string | undefined): string => {
+  const bin = configured?.trim();
+  if (!bin) return 'rclone';
+  if (['rclone', 'rclone.exe'].includes(bin.toLowerCase())) return bin; // looked up in PATH
+  const name = path.basename(bin).toLowerCase();
+  if (!path.isAbsolute(bin) || !['rclone', 'rclone.exe'].includes(name)) {
+    throw new Error('Der rclone-Pfad muss ein absoluter Pfad zur Datei „rclone“ sein.');
+  }
+  return bin;
+};
+
+export const validateRcloneRemote = (remote: string | undefined): string => {
+  const value = remote?.trim();
+  if (!value) throw new Error('rclone-Remote ist nicht konfiguriert');
+  if (value.startsWith('-') || /[\r\n\0]/.test(value)) {
+    throw new Error('Ungültiger rclone-Remote.');
+  }
+  return value;
+};
+
 const uploadRclone = async (
   filePath: string,
   config: NonNullable<BackupSettings['rclone']>,
 ): Promise<void> => {
-  const bin = config.binaryPath?.trim() || 'rclone';
-  const remote = config.remote?.trim();
-  if (!remote) throw new Error('rclone-Remote ist nicht konfiguriert');
+  const bin = resolveRcloneBinary(config.binaryPath);
+  const remote = validateRcloneRemote(config.remote);
   const dest = `${remote.replace(/\/+$/, '')}/${path.basename(filePath)}`;
   try {
-    await execFileAsync(bin, ['copyto', filePath, dest], { timeout: OFFSITE_TIMEOUT_MS });
+    // "--" ends option parsing: nothing after it is read as a flag.
+    await execFileAsync(bin, ['copyto', '--', filePath, dest], { timeout: OFFSITE_TIMEOUT_MS });
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT') {
@@ -297,10 +320,10 @@ export const testTarget = async (
       return { ok: true };
     }
     if (settings.target === 'rclone') {
-      if (!settings.rclone?.remote?.trim()) throw new Error('rclone-Remote ist nicht konfiguriert');
-      const bin = settings.rclone.binaryPath?.trim() || 'rclone';
+      const remote = validateRcloneRemote(settings.rclone?.remote);
+      const bin = resolveRcloneBinary(settings.rclone?.binaryPath);
       try {
-        await execFileAsync(bin, ['lsd', settings.rclone.remote], { timeout: OFFSITE_TIMEOUT_MS });
+        await execFileAsync(bin, ['lsd', '--', remote], { timeout: OFFSITE_TIMEOUT_MS });
       } catch (error) {
         const code = (error as NodeJS.ErrnoException)?.code;
         if (code === 'ENOENT') throw new Error('rclone wurde nicht gefunden');

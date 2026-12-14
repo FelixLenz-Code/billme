@@ -20,6 +20,10 @@ services:
       # Public origin behind your reverse proxy, e.g. https://offers.example.com.
       # Used for generated links and for the decision origin/referer check.
       PUBLIC_BASE_URL: ${OFFER_PORTAL_PUBLIC_BASE_URL:-}
+      # Behind the reverse proxy every request comes from the proxy: take the
+      # client IP for rate limiting from the last X-Forwarded-For entry.
+      CLIENT_IP_SOURCE: ${OFFER_PORTAL_CLIENT_IP_SOURCE:-x-forwarded-for}
+      MAX_PDF_MB: ${OFFER_PORTAL_MAX_PDF_MB:-20}
     volumes:
       - "offer-portal-data:/data"
     # Bound to localhost by default: terminate TLS in your reverse proxy and

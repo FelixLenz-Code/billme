@@ -34,6 +34,11 @@ export interface StorageStatus {
 // Restart the app. Inside an AppImage the running binary lives in a temporary
 // mount that disappears on exit, so relaunch the AppImage file itself.
 export const relaunchApp = (): void => {
+  // E2E runs restart the app themselves; a relaunched copy would be orphaned.
+  if (process.env.BILLME_E2E && !app.isPackaged) {
+    app.exit(0);
+    return;
+  }
   const appImage = process.env.APPIMAGE;
   if (appImage) {
     app.relaunch({ execPath: appImage, args: process.argv.slice(1) });
