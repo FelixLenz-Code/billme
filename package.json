@@ -1,7 +1,7 @@
 {
   "name": "billme-workspace",
   "private": true,
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "packageManager": "pnpm@10.0.0",
   "scripts": {
     "dev": "pnpm -C apps/desktop dev",

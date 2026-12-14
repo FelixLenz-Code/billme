@@ -7,8 +7,14 @@ Mit Liebe in Deutschland entwickelt.
 
 > ## ⚠️ Fork-Hinweis
 >
-> **Dies ist ein Fork von [bl4ckh4nd/billme](https://github.com/bl4ckh4nd/billme), gepflegt von [FelixLenz-Code](https://github.com/FelixLenz-Code) zur Fehlerbehebung.**
+> **Dies ist ein inoffizieller Fork von [bl4ckh4nd/billme](https://github.com/bl4ckh4nd/billme), gepflegt von [FelixLenz-Code](https://github.com/FelixLenz-Code) für den Eigengebrauch.**
 > Es ist nicht das offizielle Upstream-Repository. Die in diesem Fork vorgenommenen Änderungen sind unten unter [Fork-Änderungen](#fork-änderungen) aufgeführt.
+>
+> **Kein Konkurrenzprodukt.** Dieser Fork ist kein eigenes Produkt und kein Ersatz für Billme. Ich habe lediglich Fehlerbehebungen und Funktionen ergänzt, die ich für meine eigene Nutzung brauche. Der Fork wird nicht verkauft, nicht als (bezahlter) Dienst angeboten und nicht kommerziell vertrieben. Die hier veröffentlichten Releases dienen meiner eigenen Installation und den automatischen Updates.
+>
+> - Alle Rechte am Originalprojekt liegen bei dessen Urhebern. Die Lizenz des Originals ([FSL-1.1-ALv2](LICENSE)) gilt unverändert auch für diesen Fork und alle Änderungen darin.
+> - Name und Logo „Billme“ gehören den Urhebern des Originalprojekts und werden hier nur verwendet, um die Herkunft der Software kenntlich zu machen. Es besteht keine Verbindung zu den Urhebern und keine Billigung durch sie.
+> - Wer Billme nutzen möchte, sollte das [offizielle Projekt](https://github.com/bl4ckh4nd/billme) verwenden. Fehlerbehebungen aus diesem Fork stelle ich dem Original gern zur Verfügung.
 
 ## Fork-Änderungen
 
@@ -167,7 +173,7 @@ Bei Einsatz in einem Betrieb oder zu geschäftlichen Zwecken trägt allein der N
 
 ## Lizenz
 
-FSL1.1, siehe `LICENSE`.
+Functional Source License 1.1 mit Apache-2.0-Zukunftslizenz (FSL-1.1-ALv2), siehe [`LICENSE`](LICENSE). Die Lizenz stammt vom Originalprojekt und gilt unverändert auch für die Änderungen in diesem Fork. Sie erlaubt unter anderem die interne Nutzung sowie das Verändern und Weitergeben, solange dies nicht als „Competing Use“ geschieht (also nicht als kommerzielles Produkt oder kommerzieller Dienst, der Billme ersetzt oder vergleichbare Funktionen anbietet). Jede Version wird zwei Jahre nach ihrer Veröffentlichung zusätzlich unter der Apache License 2.0 verfügbar.
 
 ## Hinweise
 
