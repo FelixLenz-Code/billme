@@ -168,14 +168,14 @@ export interface AppSettings {
     topClientsLimit: number;
   };
   export?: {
-    // Custom directory for exported PDF/ZUGFeRD documents.
-    // Empty string means the default app location (userData/exports).
+    // Deprecated: ignored. Exports always go to <data folder>/exports
+    // (data folder is chosen in Settings > System). Kept for stored settings.
     outputDir: string;
   };
   backup?: {
     enabled: boolean; // master toggle for automatic backups
     onExit: boolean; // create a backup when the app quits
-    directory: string; // local backup folder ('' = userData/backups)
+    directory: string; // deprecated, ignored: backups go to <data folder>/backups
     retentionCount: number; // keep the last N backups locally
     minIntervalHours: number; // minimum hours between automatic backups (0 = always)
     target: 'local' | 'webdav' | 'rclone'; // offsite transfer mechanism

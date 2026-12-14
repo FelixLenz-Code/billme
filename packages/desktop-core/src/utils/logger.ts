@@ -63,6 +63,18 @@ class Logger {
     this.ensureLogDir();
   }
 
+  // Redirect future log writes to another directory (e.g. a user-selected data
+  // folder resolved after startup). Entries already written stay where they are.
+  setLogDir(dir: string) {
+    this.logDir = dir;
+    this.logFile = path.join(dir, `app-${new Date().toISOString().split('T')[0]}.log`);
+    try {
+      this.ensureLogDir();
+    } catch (error) {
+      console.error('Failed to create log directory:', error);
+    }
+  }
+
   private ensureLogDir() {
     if (!this.logDir) {
       return;

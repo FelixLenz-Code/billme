@@ -465,6 +465,17 @@ export const createLiteWebBillmeApi = ({ baseUrl, token, onAuthFailure, onReques
       }
       case 'dialog:pickCsv':
         return parseResult(key, { path: null });
+      case 'storage:getStatus':
+        // Server mode: data lives on the server, there is no local data folder.
+        return parseResult(key, {
+          supported: false,
+          dataDir: '',
+          defaultDir: '',
+          configured: true,
+          isDefault: true,
+        });
+      case 'storage:keepCurrent':
+        return parseResult(key, { ok: true as const });
       case 'finance:importPreview':
       case 'finance:importCommit':
         return unsupported();

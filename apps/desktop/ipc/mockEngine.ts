@@ -1013,6 +1013,29 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
     case 'dialog:pickCsv':
       return { path: 'mock://imports/sample.csv' } as IpcResult<K>;
 
+    case 'storage:getStatus':
+      // The mock/demo backend has no local data folder: the UI hides the feature.
+      return {
+        supported: false,
+        dataDir: '',
+        defaultDir: '',
+        configured: true,
+        isDefault: true,
+      } as IpcResult<K>;
+    case 'storage:inspect':
+      return {
+        targetDir: '',
+        isCurrent: false,
+        writable: false,
+        hasDatabase: false,
+        error: 'Im Demo-Modus nicht verfügbar',
+      } as IpcResult<K>;
+    case 'storage:relocate':
+      return { ok: false, restarting: false, error: 'Im Demo-Modus nicht verfügbar' } as IpcResult<K>;
+    case 'storage:keepCurrent':
+    case 'storage:openDataDir':
+      return { ok: true } as IpcResult<K>;
+
     case 'dialog:pickDirectory':
     case 'dialog:pickFile':
     case 'dialog:pickSaveFile':

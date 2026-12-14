@@ -34,6 +34,8 @@ import { useUpsertOfferMutation } from './hooks/useOffers';
 import { ipc } from './ipc/client';
 import { useSettingsQuery } from './hooks/useSettings';
 import { OnboardingWizard } from './components/OnboardingWizard';
+import { StorageSetupWizard } from './components/StorageSetupWizard';
+import { useStorageStatusQuery } from './hooks/useStorage';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { shouldShowBusinessOnboarding } from '@billme/ui';
@@ -46,7 +48,11 @@ const RootLayout: React.FC = () => {
   const [showShortcuts, setShowShortcuts] = React.useState(false);
 
   const { data: settings } = useSettingsQuery();
-  const showOnboarding = shouldShowBusinessOnboarding(settings);
+  const { data: storageStatus } = useStorageStatusQuery();
+  // Setup wizard step 1: data folder. Comes before the company data, and is
+  // also shown once to existing installations that never confirmed a location.
+  const showStorageSetup = Boolean(storageStatus?.supported && !storageStatus.configured);
+  const showOnboarding = !showStorageSetup && shouldShowBusinessOnboarding(settings);
 
   const activePage = (() => {
     if (pathname.startsWith('/finance') || pathname.startsWith('/accounts') || pathname.startsWith('/statistics') || pathname.startsWith('/eur'))
@@ -88,6 +94,12 @@ const RootLayout: React.FC = () => {
       >
         <Outlet />
       </DashboardLayout>
+      {showStorageSetup && storageStatus && (
+        <StorageSetupWizard
+          status={storageStatus}
+          businessStepFollows={shouldShowBusinessOnboarding(settings)}
+        />
+      )}
       {showOnboarding && settings && (
         <OnboardingWizard
           settings={settings}

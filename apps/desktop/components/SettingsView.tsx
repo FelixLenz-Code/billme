@@ -15,11 +15,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { v4 as uuidv4 } from 'uuid';
 import { DunningResultModal } from './DunningResultModal';
 import { DunningLevelPreviewModal } from './DunningLevelPreviewModal';
+import { StorageLocationChooser } from './StorageLocationChooser';
+import { useStorageStatusQuery } from '../hooks/useStorage';
 
 const normalizeCategoryName = (value: string): string => value.trim();
 
 export const SettingsView: React.FC = () => {
   const queryClient = useQueryClient();
+  const { data: storageStatus } = useStorageStatusQuery();
   const [activeTab, setActiveTab] = useState<
     'company' | 'catalog' | 'finance' | 'numbers' | 'dunning' | 'legal' | 'portal' | 'system' | 'email'
   >('company');
@@ -1595,8 +1598,54 @@ export const SettingsView: React.FC = () => {
           <div className="max-w-2xl space-y-10 animate-enter">
             <div>
               <h3 className="text-xl font-bold mb-1">System</h3>
-              <p className="text-gray-500 text-sm">Audit-Log, Backup und Wiederherstellung.</p>
+              <p className="text-gray-500 text-sm">Datenordner, Audit-Log, Backup und Wiederherstellung.</p>
             </div>
+
+            {storageStatus?.supported && (
+              <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
+                <div>
+                  <h4 className="text-lg font-bold text-gray-900">Datenordner</h4>
+                  <p className="text-sm text-gray-500">
+                    Hier liegen alle Billme-Daten: Datenbank mit Kunden und Dokumenten, erzeugte PDFs
+                    (<code>exports</code>), Backups (<code>backups</code>) und Logs. Für mehr Datensicherheit
+                    z.&nbsp;B. eine externe Festplatte oder eine verschlüsselte Partition wählen. Ist der Ordner
+                    beim Start nicht erreichbar, fragt Billme nach.
+                  </p>
+                </div>
+
+                <StorageLocationChooser
+                  status={storageStatus}
+                  idleActions={
+                    <>
+                      <button
+                        onClick={async () => {
+                          try {
+                            await ipc.storage.openDataDir();
+                          } catch (e) {
+                            alert(`Ordner konnte nicht geöffnet werden: ${String(e)}`);
+                          }
+                        }}
+                        className="px-5 py-3 rounded-xl font-bold bg-black text-white hover:bg-gray-800 transition-colors whitespace-nowrap"
+                      >
+                        Datenordner öffnen
+                      </button>
+                      <button
+                        onClick={async () => {
+                          try {
+                            await ipc.shell.openExportsDir();
+                          } catch (e) {
+                            alert(`Ordner konnte nicht geöffnet werden: ${String(e)}`);
+                          }
+                        }}
+                        className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 transition-colors whitespace-nowrap"
+                      >
+                        Exporte öffnen
+                      </button>
+                    </>
+                  }
+                />
+              </div>
+            )}
 
             <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -1789,33 +1838,9 @@ export const SettingsView: React.FC = () => {
                   Beim Beenden der App sichern
                 </label>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-1">Lokaler Backup-Ordner</label>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <input
-                      value={settings.backup?.directory ?? ''}
-                      onChange={(e) => updateBackup({ directory: e.target.value })}
-                      placeholder="Standardordner der App (userData/backups)"
-                      className="flex-1 bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
-                    />
-                    <button
-                      onClick={async () => {
-                        try {
-                          const res = await ipc.dialog.pickDirectory({ title: 'Backup-Ordner wählen' });
-                          if (res.path) updateBackup({ directory: res.path });
-                        } catch (e) {
-                          alert(`Ordnerauswahl fehlgeschlagen: ${String(e)}`);
-                        }
-                      }}
-                      className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 transition-colors whitespace-nowrap"
-                    >
-                      Ordner wählen
-                    </button>
-                  </div>
-                  <p className="mt-1 text-xs text-gray-400">
-                    Tipp: einen von Nextcloud/Syncthing synchronisierten Ordner wählen = Offsite ganz ohne Zugangsdaten.
-                  </p>
-                </div>
+                <p className="text-xs text-gray-500">
+                  Lokale Sicherungen landen im Unterordner <code>backups</code> des Datenordners.
+                </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -1847,7 +1872,7 @@ export const SettingsView: React.FC = () => {
                     onChange={(e) => updateBackup({ target: e.target.value as 'local' | 'webdav' | 'rclone' })}
                     className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
                   >
-                    <option value="local">Nur lokaler Ordner (externe Sync, z. B. Nextcloud-Client)</option>
+                    <option value="local">Nur lokal (im Datenordner, kein Offsite)</option>
                     <option value="webdav">WebDAV (Nextcloud / ownCloud / Standard)</option>
                     <option value="rclone">rclone (S3, Google Drive, B2 …)</option>
                   </select>
@@ -2005,57 +2030,6 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
 
-            <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
-              <div>
-                <h4 className="text-lg font-bold text-gray-900">Speicherort für Dokumente</h4>
-                <p className="text-sm text-gray-500">
-                  Ordner, in den erstellte Rechnungs-/Angebots-PDFs (inkl. ZUGFeRD) gespeichert werden.
-                  Leer = Standardordner der App. Änderungen gelten nach dem Speichern.
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  value={settings.export?.outputDir ?? ''}
-                  onChange={(e) => updateNested('export', 'outputDir', e.target.value)}
-                  placeholder="Standardordner der App (userData/exports)"
-                  className="flex-1 bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
-                />
-                <button
-                  onClick={async () => {
-                    try {
-                      const res = await ipc.dialog.pickDirectory({ title: 'Export-Ordner wählen' });
-                      if (res.path) updateNested('export', 'outputDir', res.path);
-                    } catch (e) {
-                      alert(`Ordnerauswahl fehlgeschlagen: ${String(e)}`);
-                    }
-                  }}
-                  className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 transition-colors whitespace-nowrap"
-                >
-                  Ordner wählen
-                </button>
-                <button
-                  onClick={() => updateNested('export', 'outputDir', '')}
-                  disabled={!settings.export?.outputDir}
-                  className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Zurücksetzen
-                </button>
-              </div>
-
-              <button
-                onClick={async () => {
-                  try {
-                    await ipc.shell.openExportsDir();
-                  } catch (e) {
-                    alert(`Ordner konnte nicht geöffnet werden: ${String(e)}`);
-                  }
-                }}
-                className="px-5 py-3 rounded-xl font-bold bg-black text-white hover:bg-gray-800 transition-colors"
-              >
-                Ordner öffnen
-              </button>
-            </div>
           </div>
         );
       default:
