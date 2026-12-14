@@ -14,10 +14,6 @@ const APP_PATHS = {
     cwd: path.join(repoRoot, 'apps', 'desktop'),
     rendererRoot: path.join(repoRoot, 'apps', 'desktop', 'dist', 'renderer'),
   },
-  pro: {
-    cwd: path.join(repoRoot, 'apps', 'pro-desktop'),
-    rendererRoot: path.join(repoRoot, 'apps', 'pro-desktop', 'dist', 'renderer'),
-  },
 };
 
 export const currentYear = new Date().getFullYear();
@@ -407,7 +403,7 @@ const startStaticServer = async (rootDir) => {
 };
 
 const appConfig = (app) => {
-  if (app === 'desktop' || app === 'pro') return APP_PATHS[app];
+  if (app === 'desktop') return APP_PATHS[app];
   throw new Error(`Unsupported e2e app target: ${String(app)}`);
 };
 
@@ -509,11 +505,4 @@ export async function seedDesktopData(page, options = {}) {
   await invokeDesktopIpc(page, 'recurring:upsert', {
     profile: BASE_RECURRING,
   });
-
-  if (app === 'pro') {
-    const statsBefore = await invokeDesktopIpc(page, 'pro:getLedgerStats');
-    if ((statsBefore?.total ?? 0) === 0) {
-      await invokeDesktopIpc(page, 'pro:importSkr', { preferredSource: 'auto' });
-    }
-  }
 }

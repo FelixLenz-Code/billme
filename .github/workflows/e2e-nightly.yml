@@ -7,7 +7,7 @@ on:
 
 jobs:
   e2e-desktop-full:
-    name: Full E2E (Desktop + Pro)
+    name: Full E2E (Desktop)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

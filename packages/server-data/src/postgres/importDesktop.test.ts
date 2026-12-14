@@ -10,7 +10,6 @@ import {
 
 const rootUrl = new URL('../../../../', import.meta.url);
 const liteDesktopSchemaUrl = new URL('apps/desktop/db/schema.ts', rootUrl);
-const proDesktopSchemaUrl = new URL('apps/pro-desktop/db/schema.ts', rootUrl);
 const postgresMigrationUrls = [
   new URL('./sql/0000_server_data.sql', import.meta.url),
   new URL('./sql/0001_server_data_pro_accounting.sql', import.meta.url),
@@ -63,21 +62,13 @@ test('detectUnsupportedSqliteTables still reports unknown populated tables only'
   assert.deepEqual(result, [{ table: 'custom_side_table', rowCount: 2 }]);
 });
 
-test('desktop sqlite onboarding schemas stay mapped to import coverage', async () => {
+test('desktop sqlite onboarding schema stays mapped to import coverage', async () => {
+  // The Pro desktop app was removed from this fork; its tables stay supported
+  // by the importer but are no longer checked against a schema file here.
   const liteTables = await extractSqliteTableNames(liteDesktopSchemaUrl);
-  const proTables = await extractSqliteTableNames(proDesktopSchemaUrl);
+  const covered = new Set<string>([...desktopSqliteImportedTables, ...desktopSqliteIgnoredTables]);
 
-  const expected = [...new Set([
-    ...liteTables,
-    ...proTables,
-    ...desktopSqliteIgnoredTables,
-  ])].sort();
-  const actual = [...new Set([
-    ...desktopSqliteImportedTables,
-    ...desktopSqliteIgnoredTables,
-  ])].sort();
-
-  assert.deepEqual(actual, expected);
+  assert.deepEqual(liteTables.filter((table) => !covered.has(table)), []);
 });
 
 test('desktop sqlite onboarding only ignores explicit safe metadata tables', () => {

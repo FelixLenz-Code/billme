@@ -13,22 +13,12 @@ const desktopSmokeProjects = [
     testDir: './tests/e2e/desktop',
     testMatch: ['smoke.spec.mjs'],
   },
-  {
-    name: 'pro-smoke',
-    testDir: './tests/e2e/pro',
-    testMatch: ['pro-smoke.spec.mjs'],
-  },
 ];
 
 const desktopFullProjects = [
   {
     name: 'desktop-full',
     testDir: './tests/e2e/desktop',
-    testMatch: '**/*.spec.mjs',
-  },
-  {
-    name: 'pro-full',
-    testDir: './tests/e2e/pro',
     testMatch: '**/*.spec.mjs',
   },
 ];
@@ -45,12 +35,6 @@ const serverSmokeProjects = [
     testMatch: ['smoke.spec.mjs'],
     dependencies: ['server-docker-smoke'],
   },
-  {
-    name: 'server-pro-smoke',
-    testDir: './tests/e2e/server/pro',
-    testMatch: ['smoke.spec.mjs'],
-    dependencies: ['server-docker-smoke'],
-  },
 ];
 
 const serverFullProjects = [
@@ -62,12 +46,6 @@ const serverFullProjects = [
   {
     name: 'server-lite-full',
     testDir: './tests/e2e/server/lite',
-    testMatch: '**/*.spec.mjs',
-    dependencies: ['server-docker-smoke'],
-  },
-  {
-    name: 'server-pro-full',
-    testDir: './tests/e2e/server/pro',
     testMatch: '**/*.spec.mjs',
     dependencies: ['server-docker-smoke'],
   },
