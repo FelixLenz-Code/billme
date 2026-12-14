@@ -21,26 +21,8 @@ describe('mockEngine route coverage', () => {
   it('supports browser/demo critical routes', async () => {
     const invoke = createMockInvoke();
 
-    const txList = await invoke('transactions:list', { type: 'income', unlinkedOnly: true });
-    expect(Array.isArray(txList)).toBe(true);
-
-    const firstTx = txList[0];
-    expect(firstTx?.id).toBeTruthy();
-
     const invoices = await invoke('invoices:list', undefined);
     expect(invoices.length).toBeGreaterThan(0);
-
-    const matches = await invoke('transactions:findMatches', { transactionId: firstTx!.id });
-    expect(matches.transaction.id).toBe(firstTx!.id);
-
-    const link = await invoke('transactions:link', {
-      transactionId: firstTx!.id,
-      invoiceId: invoices[0]!.id,
-    });
-    expect(link.success).toBe(true);
-
-    const unlink = await invoke('transactions:unlink', { transactionId: firstTx!.id });
-    expect(unlink.success).toBe(true);
 
     const email = await invoke('email:send', {
       documentType: 'invoice',
@@ -61,40 +43,6 @@ describe('mockEngine route coverage', () => {
       smtpPassword: 'secret',
     });
     expect(emailCheck.success).toBe(true);
-
-    const importPreview = await invoke('finance:importPreview', {
-      path: 'mock://imports/sample.csv',
-      profile: 'generic',
-      mapping: {
-        dateColumn: 'date',
-        amountColumn: 'amount',
-      },
-    });
-    expect(importPreview.rows.length).toBeGreaterThan(0);
-
-    const accountId = (await invoke('accounts:list', undefined))[0]!.id;
-    const importCommit = await invoke('finance:importCommit', {
-      path: 'mock://imports/sample.csv',
-      accountId,
-      profile: 'generic',
-      mapping: {
-        dateColumn: 'date',
-        amountColumn: 'amount',
-      },
-    });
-    expect(importCommit.batchId).toBeTruthy();
-
-    const batches = await invoke('finance:listImportBatches', { accountId });
-    expect(batches.length).toBeGreaterThan(0);
-
-    const details = await invoke('finance:getImportBatchDetails', { batchId: importCommit.batchId });
-    expect(details.batch.id).toBe(importCommit.batchId);
-
-    const rollback = await invoke('finance:rollbackImportBatch', {
-      batchId: importCommit.batchId,
-      reason: 'Rollback for test validation',
-    });
-    expect(rollback.success).toBe(true);
 
     const dunningRun = await invoke('dunning:manualRun', undefined);
     expect(dunningRun.success).toBe(true);

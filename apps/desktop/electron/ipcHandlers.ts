@@ -23,7 +23,6 @@ import {
   upsertProject,
 } from '../db/projectsRepo';
 import { deleteArticle, listArticles, upsertArticle } from '../db/articlesRepo';
-import { deleteAccount, listAccounts, upsertAccount } from '../db/accountsRepo';
 import { deleteRecurringProfile, listRecurringProfiles, upsertRecurringProfile } from '../db/recurringRepo';
 import { getSettings, setSettings, setBackupStatus } from '../db/settingsRepo';
 import { runBackup, testTarget as testBackupTarget } from './backupRunner';
@@ -43,34 +42,17 @@ import { formatAddressMultiline } from '../utils/formatters';
 import { ipcRoutes, type IpcArgs, type IpcResult, type IpcRouteKey } from '../ipc/contract';
 import { portalClient } from '../services/portalClient';
 import crypto from 'crypto';
-import { exportPdf, exportEurPdf } from './pdfExport';
-import { commitCsv, previewCsv } from '../services/csvImport';
-import {
-  createImportBatch,
-  insertTransactionsIgnoringDuplicates,
-  listImportBatches,
-  getImportBatchDetails,
-  rollbackImportBatch,
-} from '../db/financeImportRepo';
+import { exportPdf } from './pdfExport';
 import type { AppSettings } from '../types';
 import { sendEmail, testEmailConfig, type SmtpConfig, type ResendConfig, type EmailOptions } from '../services/emailService';
 import { logEmail } from '../db/emailRepo';
 import { normalizeInvoiceForEinvoice } from '../services/einvoice/normalizeInvoiceForEinvoice';
 import { buildZugferdXml } from '../services/einvoice/zugferdXml';
 import { embedZugferdInPdf } from '../services/einvoice/embedZugferdInPdf';
-import {
-  getUnmatchedTransactions,
-  findInvoiceMatches,
-  linkTransactionToInvoice,
-  unlinkTransactionFromInvoice,
-  listTransactions,
-} from '../db/transactionsRepo';
 import { manualDunningRun } from './dunningScheduler';
 import { manualRecurringRun } from './recurringScheduler';
 import { getCurrentUpdateStatus, checkForUpdateNow, downloadUpdate, quitAndInstall } from './updater';
 import { getInvoiceDunningStatus } from '../services/dunningService';
-import { buildEurCsv, getEurReport, listEurItems, upsertEurItemClassification } from '../services/eurReport';
-import { listAllEurRules, upsertEurRule, deleteEurRule } from '../db/eurRulesRepo';
 import { PRODUCT_PROFILE } from '../productProfile';
 import type { StorageController } from './storageController';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '@billme/server-core/services';
@@ -232,21 +214,8 @@ export const registerIpcHandlers = (
     return { ok: true };
   });
 
-  register(ipcMain, 'accounts:list', () => {
-    const db = requireDb();
-    return listAccounts(db);
-  });
 
-  register(ipcMain, 'accounts:upsert', ({ account }) => {
-    const db = requireDb();
-    return upsertAccount(db, account);
-  });
 
-  register(ipcMain, 'accounts:delete', ({ id }) => {
-    const db = requireDb();
-    deleteAccount(db, id);
-    return { ok: true };
-  });
 
   register(ipcMain, 'recurring:list', () => {
     const db = requireDb();
@@ -505,18 +474,6 @@ export const registerIpcHandlers = (
     return { ok: true };
   });
 
-  register(ipcMain, 'dialog:pickCsv', async ({ title }) => {
-    const res = await dialog.showOpenDialog({
-      title: title ?? 'CSV auswählen',
-      properties: ['openFile'],
-      filters: [
-        { name: 'CSV', extensions: ['csv', 'txt'] },
-        { name: 'All files', extensions: ['*'] },
-      ],
-    });
-    if (res.canceled || res.filePaths.length === 0) return { path: null };
-    return { path: res.filePaths[0] ?? null };
-  });
 
   register(ipcMain, 'dialog:pickFile', async ({ title }) => {
     const res = await dialog.showOpenDialog({
@@ -553,124 +510,7 @@ export const registerIpcHandlers = (
     return { path: res.filePaths[0] ?? null };
   });
 
-  register(ipcMain, 'finance:importPreview', async (args) => {
-    return previewCsv({
-      filePath: args.path,
-      encoding: args.encoding,
-      delimiter: args.delimiter,
-      profile: args.profile ?? 'auto',
-      mapping: args.mapping,
-      maxRows: args.maxRows,
-      accountIdForDedupHash: args.accountIdForDedupHash,
-    });
-  });
 
-  register(ipcMain, 'finance:importCommit', async (args) => {
-    const db = requireDb();
-
-    const committed = commitCsv({
-      filePath: args.path,
-      accountId: args.accountId,
-      encoding: args.encoding,
-      delimiter: args.delimiter,
-      profile: args.profile ?? 'auto',
-      mapping: args.mapping,
-    });
-
-    // FIRST PASS: Validate ALL rows and collect errors
-    const errors: Array<{ rowIndex: number; message: string }> = [];
-    const toInsert: Array<{
-      id: string;
-      accountId: string;
-      date: string;
-      amount: number;
-      type: string;
-      counterparty: string;
-      purpose: string;
-      status: string;
-      dedupHash: string;
-    }> = [];
-
-    for (const r of committed.rows) {
-      if (r.errors.length > 0) {
-        errors.push({ rowIndex: r.rowIndex, message: r.errors.join('; ') });
-        continue;
-      }
-      const date = r.parsed.date;
-      const amount = r.parsed.amount;
-      const type = r.parsed.type;
-      if (!date || typeof amount !== 'number' || !type || !r.dedupHash) {
-        errors.push({ rowIndex: r.rowIndex, message: 'Fehlende erforderliche Felder' });
-        continue;
-      }
-      toInsert.push({
-        id: crypto.randomUUID(),
-        accountId: args.accountId,
-        date,
-        amount,
-        type,
-        counterparty: r.parsed.counterparty ?? '',
-        purpose: r.parsed.purpose ?? '',
-        status: r.parsed.status ?? 'booked',
-        dedupHash: r.dedupHash,
-      });
-    }
-
-    // Calculate error rate
-    const totalRows = committed.rows.length;
-    const errorRate = totalRows > 0 ? (errors.length / totalRows) * 100 : 0;
-
-    // Fail fast if error rate exceeds 50%
-    if (errorRate > 50) {
-      throw new Error(
-        `Import abgebrochen: ${errors.length} von ${totalRows} Zeilen fehlerhaft (${errorRate.toFixed(1)}%).\n` +
-        `Bitte überprüfen Sie das CSV-Format und die Spaltenzuordnung.\n` +
-        `Maximal 50% Fehlerrate erlaubt.`
-      );
-    }
-
-    // SECOND PASS: Only if error rate is acceptable, commit to database
-    const result = db.transaction(() => {
-      const batchId = createImportBatch(db, {
-        accountId: args.accountId,
-        profile: committed.profile,
-        fileName: committed.fileName,
-        fileSha256: committed.fileSha256,
-        mappingJson: {
-          profile: args.profile ?? 'auto',
-          mapping: args.mapping,
-          encoding: args.encoding,
-          delimiter: args.delimiter,
-        },
-        importedCount: 0,
-        skippedCount: 0,
-        errorCount: errors.length,
-      });
-
-      const { inserted, skipped } = insertTransactionsIgnoringDuplicates(
-        db,
-        toInsert.map((t) => ({ ...t, importBatchId: batchId, linkedInvoiceId: null })),
-      );
-
-      db.prepare(
-        `
-          UPDATE import_batches
-          SET imported_count = @imported, skipped_count = @skipped, error_count = @errors
-          WHERE id = @id
-        `,
-      ).run({ id: batchId, imported: inserted, skipped, errors: errors.length });
-
-      return { batchId, inserted, skipped };
-    })();
-
-    return {
-      batchId: result.batchId,
-      imported: result.inserted,
-      skipped: result.skipped,
-      errors,
-      fileSha256: committed.fileSha256,
-    };
-  });
 
   register(ipcMain, 'portal:health', async ({ baseUrl }) => {
     return portalClient.health(baseUrl);
@@ -1060,37 +900,9 @@ export const registerIpcHandlers = (
     return testEmailConfig(provider, providerConfig);
   });
 
-  register(ipcMain, 'transactions:list', (filters) => {
-    const db = requireDb();
-    return listTransactions(db, filters);
-  });
 
-  register(ipcMain, 'transactions:findMatches', ({ transactionId }) => {
-    const db = requireDb();
-    const unmatchedTransactions = getUnmatchedTransactions(db);
-    const transaction = unmatchedTransactions.find((t) => t.id === transactionId);
 
-    if (!transaction) {
-      throw new Error('Transaction not found or already matched');
-    }
 
-    const suggestions = findInvoiceMatches(db, transaction);
-
-    return {
-      transaction,
-      suggestions,
-    };
-  });
-
-  register(ipcMain, 'transactions:link', ({ transactionId, invoiceId }) => {
-    const db = requireDb();
-    return linkTransactionToInvoice(db, transactionId, invoiceId);
-  });
-
-  register(ipcMain, 'transactions:unlink', ({ transactionId }) => {
-    const db = requireDb();
-    return unlinkTransactionFromInvoice(db, transactionId);
-  });
 
   register(ipcMain, 'dunning:manualRun', async () => {
     return await manualDunningRun();
@@ -1105,20 +917,8 @@ export const registerIpcHandlers = (
     return await manualRecurringRun();
   });
 
-  register(ipcMain, 'finance:listImportBatches', ({ accountId, limit }) => {
-    const db = requireDb();
-    return listImportBatches(db, accountId, limit);
-  });
 
-  register(ipcMain, 'finance:getImportBatchDetails', ({ batchId }) => {
-    const db = requireDb();
-    return getImportBatchDetails(db, batchId);
-  });
 
-  register(ipcMain, 'finance:rollbackImportBatch', ({ batchId, reason }) => {
-    const db = requireDb();
-    return rollbackImportBatch(db, batchId, reason);
-  });
 
   register(ipcMain, 'updater:getStatus', () => {
     return getCurrentUpdateStatus();
@@ -1138,91 +938,13 @@ export const registerIpcHandlers = (
     return { ok: true };
   });
 
-  register(ipcMain, 'eur:getReport', ({ taxYear, from, to }) => {
-    const db = requireDb();
-    const settings = requireSettings(db);
-    return getEurReport(db, { taxYear, from, to, settings });
-  });
 
-  register(ipcMain, 'eur:listItems', ({
-    taxYear,
-    from,
-    to,
-    onlyUnclassified,
-    sourceType,
-    flowType,
-    status,
-    search,
-    accountId,
-    limit,
-    offset,
-  }) => {
-    const db = requireDb();
-    const settings = requireSettings(db);
-    return listEurItems(db, {
-      taxYear,
-      from,
-      to,
-      settings,
-      onlyUnclassified,
-      sourceType,
-      flowType,
-      status,
-      search,
-      accountId,
-      limit,
-      offset,
-    });
-  });
 
-  register(ipcMain, 'eur:upsertClassification', ({
-    sourceType,
-    sourceId,
-    taxYear,
-    eurLineId,
-    excluded,
-    vatMode,
-    note,
-  }) => {
-    const db = requireDb();
-    return upsertEurItemClassification(db, {
-      sourceType,
-      sourceId,
-      taxYear,
-      eurLineId,
-      excluded,
-      vatMode,
-      note,
-    });
-  });
 
-  register(ipcMain, 'eur:exportCsv', ({ taxYear, from, to }) => {
-    const db = requireDb();
-    const settings = requireSettings(db);
-    const report = getEurReport(db, { taxYear, from, to, settings });
-    return buildEurCsv(report);
-  });
 
-  register(ipcMain, 'eur:exportPdf', async ({ taxYear, from, to }) => {
-    requireDb();
-    return exportEurPdf({ taxYear, from, to, dataDir: getDataDir() });
-  });
 
-  register(ipcMain, 'eur:listRules', ({ taxYear }) => {
-    const db = requireDb();
-    return listAllEurRules(db, taxYear);
-  });
 
-  register(ipcMain, 'eur:upsertRule', (args) => {
-    const db = requireDb();
-    return upsertEurRule(db, args);
-  });
 
-  register(ipcMain, 'eur:deleteRule', ({ id }) => {
-    const db = requireDb();
-    deleteEurRule(db, id);
-    return { ok: true };
-  });
 
   // --- Data folder (Speicherort) ---
 

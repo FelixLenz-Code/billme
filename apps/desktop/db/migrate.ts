@@ -1,6 +1,5 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'crypto';
-import { seedEurCatalog } from './eurCatalogRepo';
 
 const getColumns = (db: Database.Database, table: string): Set<string> => {
   const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
@@ -582,7 +581,7 @@ export const runMigrations = (db: Database.Database): void => {
         ON eur_rules(tax_year, priority);
     `);
 
-  seedEurCatalog(db, 2025);
+  // EÜR was removed from this fork; its tables stay (no data migration needed).
 
   db.exec(`
       CREATE TABLE IF NOT EXISTS number_reservations (

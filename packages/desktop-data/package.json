@@ -59,22 +59,6 @@
       "types": "./src/emailRepo.ts",
       "default": "./src/emailRepo.ts"
     },
-    "./eurCatalogRepo": {
-      "types": "./src/eurCatalogRepo.ts",
-      "default": "./src/eurCatalogRepo.ts"
-    },
-    "./eurClassificationRepo": {
-      "types": "./src/eurClassificationRepo.ts",
-      "default": "./src/eurClassificationRepo.ts"
-    },
-    "./eurRulesRepo": {
-      "types": "./src/eurRulesRepo.ts",
-      "default": "./src/eurRulesRepo.ts"
-    },
-    "./financeImportRepo": {
-      "types": "./src/financeImportRepo.ts",
-      "default": "./src/financeImportRepo.ts"
-    },
     "./recurring": {
       "types": "./src/recurring.ts",
       "default": "./src/recurring.ts"

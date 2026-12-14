@@ -9,7 +9,6 @@ import type {
 import { initDb, getDb, closeDb } from '../db/connection';
 import { upsertInvoice } from '../db/invoicesRepo';
 import {
-  MOCK_ACCOUNTS,
   MOCK_ARTICLES,
   MOCK_CLIENTS,
   MOCK_INVOICES,
@@ -18,7 +17,6 @@ import {
 } from '../data/mockData';
 import { upsertClient } from '../db/clientsRepo';
 import { upsertArticle } from '../db/articlesRepo';
-import { upsertAccount } from '../db/accountsRepo';
 import { upsertRecurringProfile } from '../db/recurringRepo';
 import { setSettings, getSettings, setBackupStatus } from '../db/settingsRepo';
 import { runBackup, retryOffsite, withinMinInterval } from './backupRunner';
@@ -351,16 +349,6 @@ app.whenReady().then(async () => {
       }
     }
 
-    const accountCountRow = db.prepare('SELECT COUNT(*) as c FROM accounts').get() as { c: number };
-    if (accountCountRow.c === 0) {
-      for (const acc of MOCK_ACCOUNTS) {
-        try {
-          upsertAccount(db, acc);
-        } catch (error) {
-          logger.debug('Seed', 'Failed to seed account', { accountId: acc.id, error: String(error) });
-        }
-      }
-    }
 
     const recurringCountRow = db.prepare('SELECT COUNT(*) as c FROM recurring_profiles').get() as {
       c: number;
