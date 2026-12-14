@@ -26,7 +26,6 @@ const supportedEnvKeys = [
   'BILLME_PUBLIC_API_URL',
   'BILLME_SESSION_SECRET',
   'BILLME_WEB_PORT',
-  'BILLME_WEB_PRO_PORT',
   'WORKER_LOG_LEVEL',
   'WORKER_RECURRING_INTERVAL_MS',
   'WORKER_DUNNING_INTERVAL_MS',
@@ -37,7 +36,7 @@ const supportedEnvKeys = [
   'SMTP_PASSWORD',
   'RESEND_API_KEY',
 ];
-const requiredHealthServices = ['postgres', 'server-api', 'server-worker', 'web', 'web-pro'];
+const requiredHealthServices = ['postgres', 'server-api', 'server-worker', 'web'];
 const getStateFilePath = () => process.env.E2E_SERVER_STATE_FILE?.trim() || latestStateFile;
 
 const readRuntimeStateFile = async (stateFile) => ({
@@ -490,13 +489,6 @@ const buildProcessModeApps = async (state) => {
       VITE_SERVER_API_URL: state.urls.api,
     },
   });
-  await runCommand('pnpm', ['-C', 'apps/web-pro', 'build'], {
-    timeoutMs: bootTimeoutMs,
-    env: {
-      ...process.env,
-      VITE_SERVER_API_URL: state.urls.api,
-    },
-  });
 };
 
 const createProcessDatabaseUrl = (state, env) =>
@@ -610,37 +602,23 @@ const startServerModeProcessStack = async (state, startupError) => {
   debugLog('process:wait-api-health', apiPid);
   await waitForTextResponse(state.urls.apiHealth, (response) => response.ok, 'API health endpoint');
 
-  const [webPid, webProPid] = await Promise.all([
-    startProcessService({
-      command: 'pnpm',
-      args: ['preview', '--host', '127.0.0.1', '--port', String(state.ports.web)],
-      cwd: path.join(repoRoot, 'apps', 'web'),
-      logFileName: 'web.log',
-      diagnosticsDirPath: state.diagnosticsDir,
-    }),
-    startProcessService({
-      command: 'pnpm',
-      args: ['preview', '--host', '127.0.0.1', '--port', String(state.ports.webPro)],
-      cwd: path.join(repoRoot, 'apps', 'web-pro'),
-      logFileName: 'web-pro.log',
-      diagnosticsDirPath: state.diagnosticsDir,
-    }),
-  ]);
+  const webPid = await startProcessService({
+    command: 'pnpm',
+    args: ['preview', '--host', '127.0.0.1', '--port', String(state.ports.web)],
+    cwd: path.join(repoRoot, 'apps', 'web'),
+    logFileName: 'web.log',
+    diagnosticsDirPath: state.diagnosticsDir,
+  });
 
-  if (![webPid, webProPid].every(Boolean)) {
-    throw new Error('Failed to start one or more server-mode web preview services.');
+  if (!webPid) {
+    throw new Error('Failed to start the server-mode web preview service.');
   }
 
-  debugLog('process:wait-web-health', webPid, webProPid);
+  debugLog('process:wait-web-health', webPid);
   await waitForTextResponse(
     state.urls.webHealth,
     (response, body) => response.ok && (body.trim() === 'ok' || body.includes('<div id="root"></div>')),
     'Lite web health endpoint'
-  );
-  await waitForTextResponse(
-    state.urls.webProHealth,
-    (response, body) => response.ok && (body.trim() === 'ok' || body.includes('<div id="root"></div>')),
-    'Pro web health endpoint'
   );
 
   const [liteBootstrapStatus, proBootstrapStatus] = await Promise.all([
@@ -683,7 +661,6 @@ const startServerModeProcessStack = async (state, startupError) => {
       api: apiPid,
       worker: workerPid,
       web: webPid,
-      webPro: webProPid,
     },
     startedAt: new Date().toISOString(),
   };
@@ -727,7 +704,6 @@ const createRuntimeState = async () => {
   const publicApiUrl =
     processEnv.BILLME_PUBLIC_API_URL ?? userEnv.BILLME_PUBLIC_API_URL ?? `http://127.0.0.1:${apiPort}`;
   const webPort = processEnv.BILLME_WEB_PORT ?? userEnv.BILLME_WEB_PORT ?? String(await getFreePort());
-  const webProPort = processEnv.BILLME_WEB_PRO_PORT ?? userEnv.BILLME_WEB_PRO_PORT ?? String(await getFreePort());
 
   const env = {
     ...fileEnv,
@@ -742,7 +718,6 @@ const createRuntimeState = async () => {
     BILLME_PUBLIC_API_URL: publicApiUrl,
     BILLME_SESSION_SECRET: processEnv.BILLME_SESSION_SECRET ?? userEnv.BILLME_SESSION_SECRET ?? randomValue(),
     BILLME_WEB_PORT: webPort,
-    BILLME_WEB_PRO_PORT: webProPort,
     WORKER_LOG_LEVEL: sourceEnv.WORKER_LOG_LEVEL ?? 'info',
     WORKER_RECURRING_INTERVAL_MS: sourceEnv.WORKER_RECURRING_INTERVAL_MS ?? '900000',
     WORKER_DUNNING_INTERVAL_MS: sourceEnv.WORKER_DUNNING_INTERVAL_MS ?? '900000',
@@ -775,7 +750,6 @@ const createRuntimeState = async () => {
       postgres: Number(postgresPort),
       api: Number(apiPort),
       web: Number(webPort),
-      webPro: Number(webProPort),
     },
     projectName,
     stateFile: runStateFile,
@@ -786,8 +760,6 @@ const createRuntimeState = async () => {
       proBootstrapStatus: `${publicApiUrl}/api/v1/auth/bootstrap/status?product=pro`,
       web: `http://127.0.0.1:${webPort}`,
       webHealth: `http://127.0.0.1:${webPort}/health`,
-      webPro: `http://127.0.0.1:${webProPort}`,
-      webProHealth: `http://127.0.0.1:${webProPort}/health`,
     },
   };
 };
@@ -815,7 +787,7 @@ export const getComposeServiceHealth = async (service, state = null) => {
         ? 'healthy'
         : await inspectPodmanContainerHealth(resolvedState.postgresContainerName, resolvedState);
     }
-    const pid = resolvedState.processPids?.[service === 'server-api' ? 'api' : service === 'server-worker' ? 'worker' : service === 'web' ? 'web' : 'webPro'];
+    const pid = resolvedState.processPids?.[service === 'server-api' ? 'api' : service === 'server-worker' ? 'worker' : 'web'];
     return isProcessAlive(pid) ? 'healthy' : 'missing';
   }
   return inspectComposeServiceHealth(resolvedState, service);
@@ -946,11 +918,6 @@ export async function startServerModeStack() {
       state.urls.webHealth,
       (response, body) => response.ok && body.trim() === 'ok',
       'Lite web health endpoint'
-    );
-    await waitForTextResponse(
-      state.urls.webProHealth,
-      (response, body) => response.ok && body.trim() === 'ok',
-      'Pro web health endpoint'
     );
 
     const [liteBootstrapStatus, proBootstrapStatus] = await Promise.all([

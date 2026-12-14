@@ -6,7 +6,6 @@ Billme server mode ships as a Docker Compose stack with five services:
 - `server-api` — Fastify API with automatic Postgres migrations
 - `server-worker` — recurring invoices, dunning, email queue, portal sync, and maintenance jobs
 - `web` — Billme Lite browser shell
-- `web-pro` — Billme Pro browser shell
 
 ## Prerequisites
 
@@ -29,7 +28,7 @@ Edit `.env.server-mode` before the first start:
 - optionally set `WORKER_RUN_ONCE=1` for run-once worker debugging or future E2E scenarios
 - optionally set `SMTP_PASSWORD` or `RESEND_API_KEY` if queued email delivery should be enabled
 
-`BILLME_PUBLIC_API_URL` is baked into the two web images at build time. Rebuild `web` and `web-pro` after changing it.
+`BILLME_PUBLIC_API_URL` is baked into the two web images at build time. Rebuild `web` after changing it.
 
 ## Start the deployment
 
@@ -97,23 +96,21 @@ docker volume inspect billme-postgres-data
 - `postgres` uses `pg_isready`
 - `server-api` probes `GET /health`
 - `server-worker` validates its `DATABASE_URL` with `SELECT 1`
-- `web` and `web-pro` expose an internal `/health` endpoint from nginx
+- `web` exposes an internal `/health` endpoint from nginx
 
 ## Server-mode E2E coverage matrix
 
 This is the approved first-pass E2E scope for server mode:
 
-- in scope: `web`, `web-pro`, `server-api`, `server-worker`, `docker-compose.server-mode.yml`, and SQLite-to-Postgres import flows
-- out of scope: Electron desktop/pro-desktop clients talking to the remote server stack
+- in scope: `web`, `server-api`, `server-worker`, `docker-compose.server-mode.yml`, and SQLite-to-Postgres import flows
+- out of scope: Electron desktop clients talking to the remote server stack
 - external portal sync should be covered with a local stubbed HTTP responder, not by adding the separate `apps/offer-portal` deployment to this stack
 
 ### Suggested future suite buckets
 
 - `server-docker-smoke`
 - `server-lite-smoke`
-- `server-pro-smoke`
 - `server-lite-full`
-- `server-pro-full`
 - `server-worker-full`
 - `server-import-smoke`
 - `server-import-full`
@@ -122,10 +119,9 @@ This is the approved first-pass E2E scope for server mode:
 
 | Area | Smoke coverage | Full coverage | Notes |
 | --- | --- | --- | --- |
-| Docker + stack bootstrap | Bring up `postgres`, `server-api`, `server-worker`, `web`, and `web-pro` from `docker-compose.server-mode.yml`; wait for `/health` and browser shell reachability; confirm clean-db bootstrap status is `bootstrapped=false`. | Re-run stack startup against an already migrated database and confirm migrations stay idempotent and tenant data survives restart. | Keep this as the stack entry gate for all other server-mode E2E projects. |
+| Docker + stack bootstrap | Bring up `postgres`, `server-api`, `server-worker`, and `web` from `docker-compose.server-mode.yml`; wait for `/health` and browser shell reachability; confirm clean-db bootstrap status is `bootstrapped=false`. | Re-run stack startup against an already migrated database and confirm migrations stay idempotent and tenant data survives restart. | Keep this as the stack entry gate for all other server-mode E2E projects. |
 | Auth + bootstrap | Cover first-owner bootstrap through the public auth flow, then login and session restore via `/api/v1/lite/auth/me` and `/api/v1/auth/me?product=pro`. | Add product-boundary assertions: lite token rejected on pro routes, pro token rejected on lite routes, logout clears stored session, expired/invalid token returns user to auth screen. | First owner should be created through public auth routes, not direct DB seeding. |
 | Lite web | Bootstrap/login, mount the shared renderer shell, visit the major lite routes, create one client, create one invoice or offer draft from that client, and verify one export path works. | CRUD for clients, invoices, offers, and recurring profiles; settings write/read; document number reserve/release/finalize; JSON export and CSV export; session survives reload. | Align with implemented lite routes under `/api/v1/lite/*` and the mounted desktop renderer navigation (`dashboard`, `clients`, `documents`). |
-| Pro web | Bootstrap/login, open the core hash routes (`overview`, `documents`, `clients`, `catalog`, `settings`, `accounting`), and persist one settings/catalog record. | Persist articles, bank accounts, templates, active templates, workflow entries, tax mappings, and suggestion rules; verify ledger stats/accounts load and accounting deep links stay stable after reload. | Align with `apps/web-pro/src/App.tsx` and `/api/v1/pro/*` routes. |
 | Worker-driven flows | Verify the worker service starts inside the Docker stack and reaches a healthy idle state before any tenant exists. | Run recurring generation, dunning, queued email dispatch, portal decision sync, and maintenance against seeded data; assert durable DB side effects (`invoices`, `dunning_history`, email outbox/log rows, offer decision updates, retention deletions, audit entries). | Use test-friendly intervals or run-once execution; do not require real SMTP/Resend credentials or a real offer portal. |
 | SQLite import + migration | Run `packages/server-data/src/cli/import-sqlite.ts` against a minimal Lite fixture and assert `sqlite_import_runs.status='completed'` plus basic tenant/settings/document counts. | Run populated Lite and Pro fixtures, assert supported tables import losslessly enough by row counts and audit-chain verification, assert unsupported populated tables fail unless partial import is enabled, and assert importing into a non-empty tenant fails cleanly. | Use the real import CLI so migrations and import-run bookkeeping are exercised together. |
 
@@ -153,9 +149,7 @@ For narrower local debugging, use the dedicated project entrypoints:
 ```bash
 pnpm test:e2e:server:smoke:stack
 pnpm test:e2e:server:smoke:lite
-pnpm test:e2e:server:smoke:pro
 pnpm test:e2e:server:full:lite
-pnpm test:e2e:server:full:pro
 ```
 
 Useful harness overrides:
@@ -164,7 +158,7 @@ Useful harness overrides:
 - `E2E_SERVER_ENV_FILE=path/to/.env` — layer custom server-mode values on top of the generated test env
 - `E2E_CONTAINER_RUNTIME=docker|podman` — force a specific container runtime (default: auto-detect Docker, then Podman)
 - `E2E_SERVER_KEEP_STACK=1` — keep the container stack running after Playwright exits for local debugging
-- `E2E_FULL=1` — use the server-mode full project names (`server-lite-full`, `server-pro-full`) as coverage expands
+- `E2E_FULL=1` — use the server-mode full project names (`server-lite-full`) as coverage expands
 
 Runtime env files, compose diagnostics, and harness state are written to `test-results/server-mode/`.
 
@@ -187,8 +181,8 @@ Rebuild and restart after image or config changes:
 docker compose --env-file .env.server-mode -f docker-compose.server-mode.yml up -d --build
 ```
 
-If only the browser API URL changes, rebuilding the two web images is sufficient:
+If only the browser API URL changes, rebuilding the web image is sufficient:
 
 ```bash
-docker compose --env-file .env.server-mode -f docker-compose.server-mode.yml build web web-pro
+docker compose --env-file .env.server-mode -f docker-compose.server-mode.yml build web
 ```

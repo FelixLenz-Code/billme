@@ -12,13 +12,6 @@ import {
   runLiteWorkflowScenario,
 } from './lite/scenarios.mjs';
 import { runWorkerFlowScenario } from './worker-flows.mjs';
-import {
-  runProAccountingScenario,
-  runProAuthRestoreScenario,
-  runProCatalogScenario,
-  runProRouteGuardScenario,
-  runProSmokeScenario,
-} from './pro/scenarios.mjs';
 
 const level = process.argv[2] === 'full' ? 'full' : 'smoke';
 const scope = process.argv[3] ?? 'all';
@@ -31,9 +24,8 @@ if (level === 'full') {
 
 const buildScenarioList = () => {
   const scenarios = [];
-  const includeStack = scope === 'all' || scope === 'stack' || scope === 'lite' || scope === 'pro';
+  const includeStack = scope === 'all' || scope === 'stack' || scope === 'lite';
   const includeLite = scope === 'all' || scope === 'lite';
-  const includePro = scope === 'all' || scope === 'pro';
 
   if (includeStack) {
     scenarios.push({ name: 'stack-smoke', kind: 'plain', run: runStackSmokeScenario });
@@ -46,17 +38,6 @@ const buildScenarioList = () => {
       scenarios.push({ name: 'lite-regressions', kind: 'browser', run: (page) => runLiteRegressionScenario(page, 'runner-lite-regressions') });
       scenarios.push({ name: 'lite-workflow', kind: 'browser', run: (page) => runLiteWorkflowScenario(page, 'runner-lite-workflow') });
       scenarios.push({ name: 'lite-worker-flows', kind: 'plain', run: () => runWorkerFlowScenario('lite') });
-    }
-  }
-
-  if (includePro) {
-    scenarios.push({ name: 'pro-smoke', kind: 'browser', run: runProSmokeScenario });
-    if (level === 'full') {
-      scenarios.push({ name: 'pro-auth-restore', kind: 'browser', run: runProAuthRestoreScenario });
-      scenarios.push({ name: 'pro-catalog', kind: 'browser', run: runProCatalogScenario });
-      scenarios.push({ name: 'pro-accounting', kind: 'browser', run: runProAccountingScenario });
-      scenarios.push({ name: 'pro-route-guard', kind: 'browser', run: runProRouteGuardScenario });
-      scenarios.push({ name: 'pro-worker-flows', kind: 'plain', run: () => runWorkerFlowScenario('pro') });
     }
   }
 

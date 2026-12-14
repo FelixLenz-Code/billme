@@ -41,6 +41,7 @@ Dieser Fork weicht vom Upstream durch die folgenden Korrekturen ab (Desktop-App 
 - **Audit-Log-JSON-Serialisierung behoben (und *Prüfung* gehärtet).** Der eigene stabile Serializer gab für fehlende Felder das nackte Token `undefined` aus (z. B. `"servicePeriod":undefined`) und erzeugte damit ungültiges JSON in den Before/After-Snapshots des Audits; die Integritätsprüfung stürzte dann bei `JSON.parse` ab. Undefined-/Funktions-/Symbol-Werte werden jetzt weggelassen (Objekte) oder als `null` geschrieben (Arrays), passend zu `JSON.stringify`. `verifyAuditChain` toleriert außerdem veraltete korrupte Zeilen — sie werden gemeldet statt abzubrechen — und der *Prüfen*-Button zeigt das Ergebnis als In-App-Banner.
 - **Frei wählbarer Datenordner + Ersteinrichtung.** Datenbank (Kunden, Rechnungen, Angebote …), erzeugte PDFs (`exports/`), Backups (`backups/`) und Logs liegen jetzt in **einem** frei wählbaren Datenordner, z. B. auf einer externen Festplatte oder einer verschlüsselten Partition (LUKS/VeraCrypt). Beim ersten Start (und einmalig nach dem Update) fragt ein neuer Schritt im Einrichtungsassistenten nach dem Speicherort; ändern lässt er sich unter Einstellungen → System → *Datenordner*. Beim Wechsel werden die Daten kopiert, per SQLite-Integritätsprüfung und Zeilenvergleich verifiziert, die App startet neu und löscht erst danach die alten Dateien. Liegt im Zielordner bereits eine Billme-Datenbank, kann diese stattdessen geöffnet werden. Ist der Ordner beim Start nicht erreichbar (Platte nicht angesteckt, Partition nicht entsperrt), erscheint ein Dialog *Erneut versuchen / Anderen Ordner wählen / Beenden* – es wird nie stillschweigend eine leere Datenbank angelegt (dafür sorgt die Markierungsdatei `.billme-data.json`). Der Speicherort selbst steht in `~/.config/Billme/storage.json`; Passwörter/API-Keys bleiben im System-Schlüsselbund. Die bisherigen separaten Einstellungen für Export- und Backup-Ordner entfallen.
 - **AppImage-Releases per GitHub Actions + In-App-Updater aus diesem Fork.** Wird auf GitHub ein Release veröffentlicht (*Releases → Draft a new release → Tag z. B. `v0.3.0` → Publish*), baut `.github/workflows/publish-release.yml` die Billme-AppImage (Version = Tag), prüft sie und hängt `Billme-<version>.AppImage` + `latest-linux.yml` an das Release. Die App lädt Updates jetzt von **diesem Fork** (`FelixLenz-Code/billme`) statt von Upstream: Prüfung beim Start und alle 4 Stunden, Button in der Titelleiste sowie *Einstellungen → System → Updates* (Version, „Nach Updates suchen“, Herunterladen, Neu starten & installieren). Solange die AppImage eines neuen Releases noch gebaut wird, schweigt die Hintergrundprüfung. Release-please läuft im Fork nur noch manuell. Außerdem schreibt die gepackte App ihre Logs nicht mehr fälschlich nach `<Startverzeichnis>/.test-logs`.
+- **Billme Pro entfernt.** Dieser Fork enthält nur noch die normale Billme-Desktop-App. Entfernt wurden die Pro-Desktop-App (`apps/pro-desktop`), die Pro-Browser-Shell für den Server-Mode (`apps/web-pro`, inkl. Docker-Compose-Service), die nur von Pro genutzten Pakete `accounting-ui-pro` und `accounting-engine` sowie die zugehörigen Tests, CI-Schritte und Skripte. Die Pro-Endpunkte der Server-API (`/api/v1/pro/*`) und die gemeinsam genutzten Pakete `desktop-contracts-pro`/`accounting-shared` bestehen vorerst weiter, da `server-api`, `server-cli` und `server-core` darauf aufbauen.
 
 ### Härtung von Sicherheit & Wartung
 
@@ -99,7 +100,6 @@ Wichtig: GoBD-Konformität ist immer prozess- und einrichtungsabhängig (einschl
 - `apps/server-api`: Fastify-Server-Mode-API
 - `apps/server-worker`: Hintergrund-Worker für Server-Mode-Automatisierung
 - `apps/web`: Lite-Browser-Shell für den Server-Mode
-- `apps/web-pro`: Pro-Browser-Shell für den Server-Mode
 - `packages/ui`: Gemeinsame UI-Komponenten und Hilfsfunktionen
 
 ## Voraussetzungen
@@ -129,7 +129,6 @@ pnpm build:server-api    # Fastify-API bauen
 pnpm build:server-cli    # Billme-Server-CLI-Paket bauen
 pnpm build:server-worker # Hintergrund-Worker bauen
 pnpm build:web           # Lite-Browser-Shell bauen
-pnpm build:web-pro       # Pro-Browser-Shell bauen
 pnpm docker:server-mode  # Docker-Compose-Stack starten
 pnpm docker:server-mode:logs
 pnpm docker:server-mode:down
