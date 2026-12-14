@@ -20,6 +20,10 @@ export const invoices = sqliteTable('invoices', {
   amount: real('amount').notNull(),
   status: text('status').notNull(),
   dunningLevel: integer('dunning_level').notNull().default(0),
+  documentKind: text('document_kind').notNull().default('invoice'),
+  relatedInvoiceId: text('related_invoice_id'),
+  relatedInvoiceNumber: text('related_invoice_number'),
+  relatedInvoiceDate: text('related_invoice_date'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });

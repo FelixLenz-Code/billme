@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import {
+  cancelInvoice as cancelDomainInvoice,
   createInvoiceFromOffer as createDomainInvoiceFromOffer,
   deleteInvoice as deleteDomainInvoice,
   getInvoice as getDomainInvoice,
@@ -90,4 +91,23 @@ export const createInvoiceFromOffer = (
       servicePeriod: params.servicePeriod,
     }),
   );
+};
+
+// Saves a prepared cancellation (Stornorechnung) and marks the original
+// invoice as cancelled, in one transaction.
+export const cancelInvoice = (
+  db: Database.Database,
+  product: ServerProduct,
+  cancellation: LegacyInvoiceDocument,
+  reason: string,
+): { cancellation: LegacyInvoiceDocument; original: LegacyInvoiceDocument } => {
+  const scope = createBillingScope(product);
+  return withSqliteTransaction(db, () => {
+    const dependencies = createSqliteBillingDependencies(db);
+    const result = cancelDomainInvoice(scope, dependencies, {
+      cancellation: toDomainInvoice(scope, cancellation),
+      reason,
+    });
+    return { cancellation: toLegacyInvoice(result.cancellation), original: toLegacyInvoice(result.original) };
+  });
 };

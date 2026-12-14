@@ -104,6 +104,11 @@ export const MOCK_SETTINGS: AppSettings = {
     recurringEnabled: true,
     recurringRunTime: '03:00'
   },
+  revenueAlerts: {
+    enabled: true,
+    thresholds: [5000, 12000, 24000],
+    acknowledged: {},
+  },
   dashboard: {
     monthlyRevenueGoal: 30000,
     dueSoonDays: 7,

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { Invoice } from '../types';
 import {
+  cancelInvoice as cancelSharedInvoice,
   createInvoiceFromOffer as createSharedInvoiceFromOffer,
   deleteInvoice as deleteSharedInvoice,
   getInvoice as getSharedInvoice,
@@ -9,6 +10,8 @@ import {
 } from '@billme/desktop-data/invoicesRepo';
 import { finalizeNumber, releaseNumber, reserveNumber } from './numberingRepo';
 import { getSettings } from './settingsRepo';
+import { assertCorrectable, buildCorrectionDocument } from '@billme/server-core/services';
+import { randomUUID } from 'crypto';
 
 const PRODUCT = 'lite' as const;
 
@@ -62,5 +65,42 @@ export const createInvoiceFromOffer = (
     }
   });
 
+  return tx();
+};
+
+// Creates a Stornorechnung for an issued invoice: own number from the invoice
+// sequence, negated positions, reference to the original; the original is
+// set to "cancelled". `normalize` recalculates tax snapshot and amount.
+export const cancelInvoice = (
+  db: Database.Database,
+  invoiceId: string,
+  reason: string,
+  normalize: (doc: Invoice) => Invoice,
+): { cancellation: Invoice; original: Invoice } => {
+  const tx = db.transaction(() => {
+    const original = getInvoice(db, invoiceId);
+    if (!original) throw new Error('Rechnung nicht gefunden.');
+    assertCorrectable(original, 'cancellation');
+
+    const reservation = reserveNumber(db, 'invoice');
+    try {
+      const cancellationId = randomUUID();
+      const draft = buildCorrectionDocument(original, {
+        kind: 'cancellation',
+        id: cancellationId,
+        number: reservation.number,
+        date: new Date().toISOString().split('T')[0] ?? '',
+      });
+      const result = cancelSharedInvoice(db, PRODUCT, normalize(draft), reason) as {
+        cancellation: Invoice;
+        original: Invoice;
+      };
+      finalizeNumber(db, reservation.reservationId, cancellationId);
+      return result;
+    } catch (error) {
+      releaseNumber(db, reservation.reservationId);
+      throw error;
+    }
+  });
   return tx();
 };

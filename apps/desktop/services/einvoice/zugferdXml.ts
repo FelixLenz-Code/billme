@@ -48,6 +48,20 @@ export const buildZugferdXml = (doc: NormalizedEinvoice): string => {
           <ram:ExemptionReason>${xmlEscape(doc.lines[0].taxExemptionReason)}</ram:ExemptionReason>`
     : '';
 
+  const precedingXml = doc.precedingInvoice
+    ? `
+      <ram:InvoiceReferencedDocument>
+        <ram:IssuerAssignedID>${xmlEscape(doc.precedingInvoice.number)}</ram:IssuerAssignedID>${
+          doc.precedingInvoice.issueDate
+            ? `
+        <ram:FormattedIssueDateTime>
+          <qdt:DateTimeString format="102">${doc.precedingInvoice.issueDate.replaceAll('-', '')}</qdt:DateTimeString>
+        </ram:FormattedIssueDateTime>`
+            : ''
+        }
+      </ram:InvoiceReferencedDocument>`
+    : '';
+
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice
   xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
@@ -61,7 +75,7 @@ export const buildZugferdXml = (doc: NormalizedEinvoice): string => {
   </rsm:ExchangedDocumentContext>
   <rsm:ExchangedDocument>
     <ram:ID>${xmlEscape(doc.invoiceNumber)}</ram:ID>
-    <ram:TypeCode>380</ram:TypeCode>
+    <ram:TypeCode>${doc.typeCode}</ram:TypeCode>
     <ram:IssueDateTime>
       <udt:DateTimeString format="102">${doc.issueDate.replaceAll('-', '')}</udt:DateTimeString>
     </ram:IssueDateTime>
@@ -114,7 +128,7 @@ ${linesXml}
         <ram:TaxTotalAmount currencyID="${doc.currency}">${formatAmount(doc.totals.taxTotal)}</ram:TaxTotalAmount>
         <ram:GrandTotalAmount>${formatAmount(doc.totals.grandTotal)}</ram:GrandTotalAmount>
         <ram:DuePayableAmount>${formatAmount(doc.totals.grandTotal)}</ram:DuePayableAmount>
-      </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+      </ram:SpecifiedTradeSettlementHeaderMonetarySummation>${precedingXml}
     </ram:ApplicableHeaderTradeSettlement>
   </rsm:SupplyChainTradeTransaction>
 </rsm:CrossIndustryInvoice>

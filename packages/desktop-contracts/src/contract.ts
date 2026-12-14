@@ -552,6 +552,12 @@ export const ipcRoutes = {
     args: upsertPayloadSchema,
     result: invoiceSchema,
   },
+  // Stornorechnung: creates the cancellation invoice and voids the original.
+  'invoices:cancel': {
+    channel: 'invoices:cancel',
+    args: z.object({ id: z.string().min(1), reason: z.string().trim().min(1) }),
+    result: z.object({ cancellation: invoiceSchema, original: invoiceSchema }),
+  },
   'invoices:delete': {
     channel: 'invoices:delete',
     args: deleteWithReasonSchema,

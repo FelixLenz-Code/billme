@@ -1,4 +1,5 @@
 export * from './invoice-offer.js';
+export * from './invoice-correction.js';
 export * from './clientNumbering.js';
 export * from './dunning.js';
 export * from './recurring.js';

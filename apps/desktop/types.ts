@@ -160,6 +160,11 @@ export interface AppSettings {
     recurringRunTime: string; // HH:MM format, e.g., "03:00"
     lastRecurringRun?: string; // ISO timestamp
   };
+  revenueAlerts?: {
+    enabled: boolean;
+    thresholds: number[]; // EUR, calendar year, issued invoices
+    acknowledged: Record<string, number>; // year -> highest acknowledged threshold
+  };
   dashboard: {
     monthlyRevenueGoal: number;
     dueSoonDays: number;
@@ -251,6 +256,8 @@ export interface InvoiceTaxModeDefinition {
   forceZeroVat?: boolean;
 }
 
+export type InvoiceDocumentKind = 'invoice' | 'cancellation' | 'credit_note';
+
 export interface Invoice {
   id: string;
   clientId?: string; // Link to Client
@@ -278,6 +285,11 @@ export interface Invoice {
   dueDate: string;
   servicePeriod?: string; // Leistungsdatum/Zeitraum (Required for German invoices)
   amount: number;
+  // invoice (default) | cancellation (Stornorechnung) | credit_note (Gutschrift/Rechnungskorrektur)
+  documentKind?: InvoiceDocumentKind;
+  relatedInvoiceId?: string;
+  relatedInvoiceNumber?: string;
+  relatedInvoiceDate?: string;
   status: InvoiceStatus;
   dunningLevel?: number; // 0 = None, 1 = Level 1, etc.
   items: InvoiceItem[];
