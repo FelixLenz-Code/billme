@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createBillmeApi, type BillmeApi } from '@billme/desktop-contracts/api';
-import { ipcRoutes, type IpcArgs, type IpcResult, type IpcRouteKey } from '@billme/desktop-contracts/contract';
+import { ipcRoutes, type IpcArgs, type IpcInput, type IpcResult, type IpcRouteKey } from '@billme/desktop-contracts/contract';
 import { appSettingsSchema as desktopAppSettingsSchema } from '@billme/desktop-contracts/schemas';
 import {
   clientSchema as serverClientSchema,
@@ -208,7 +208,9 @@ export const createLiteWebBillmeApi = ({ baseUrl, token, onAuthFailure, onReques
     throw new Error(detail ?? UNSUPPORTED_MESSAGE);
   };
 
-  const invoke = async <K extends IpcRouteKey>(key: K, rawArgs: IpcArgs<K>): Promise<IpcResult<K>> => {
+  // Callers pass the schema *input* type (defaults optional); parse() below
+  // turns it into the output type the handlers work with.
+  const invoke = async <K extends IpcRouteKey>(key: K, rawArgs: IpcInput<K>): Promise<IpcResult<K>> => {
     const args = ipcRoutes[key].args.parse(rawArgs) as IpcArgs<K>;
 
     switch (key) {

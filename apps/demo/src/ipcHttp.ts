@@ -1,7 +1,7 @@
 import { createBillmeApi } from '../../desktop/ipc/api';
-import { ipcRoutes, type IpcArgs, type IpcResult, type IpcRouteKey } from '../../desktop/ipc/contract';
+import { ipcRoutes, type IpcArgs, type IpcInput, type IpcResult, type IpcRouteKey } from '../../desktop/ipc/contract';
 
-const invoke = async <K extends IpcRouteKey>(key: K, args: IpcArgs<K>): Promise<IpcResult<K>> => {
+const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise<IpcResult<K>> => {
   const route = ipcRoutes[key];
   const parsedArgs = route.args.parse(args) as IpcArgs<K>;
 
