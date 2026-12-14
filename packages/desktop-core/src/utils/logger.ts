@@ -60,7 +60,9 @@ class Logger {
     if (this.logDir) {
       this.logFile = path.join(this.logDir, `app-${new Date().toISOString().split('T')[0]}.log`);
     }
-    this.ensureLogDir();
+    // The directory is created lazily on the first write, so a fallback
+    // location that is replaced via setLogDir() before anything is logged
+    // never shows up on disk.
   }
 
   // Redirect future log writes to another directory (e.g. a user-selected data
@@ -102,6 +104,7 @@ class Logger {
 
     if (this.logFile) {
       try {
+        this.ensureLogDir();
         fs.appendFileSync(this.logFile, JSON.stringify(entry) + '\n');
       } catch (writeError) {
         console.error('Failed to write to log file:', writeError);

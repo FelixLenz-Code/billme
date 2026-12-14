@@ -16,6 +16,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { DunningResultModal } from './DunningResultModal';
 import { DunningLevelPreviewModal } from './DunningLevelPreviewModal';
 import { StorageLocationChooser } from './StorageLocationChooser';
+import { UpdateSettingsCard } from './UpdateSettingsCard';
 import { useStorageStatusQuery } from '../hooks/useStorage';
 
 const normalizeCategoryName = (value: string): string => value.trim();
@@ -1598,7 +1599,7 @@ export const SettingsView: React.FC = () => {
           <div className="max-w-2xl space-y-10 animate-enter">
             <div>
               <h3 className="text-xl font-bold mb-1">System</h3>
-              <p className="text-gray-500 text-sm">Datenordner, Audit-Log, Backup und Wiederherstellung.</p>
+              <p className="text-gray-500 text-sm">Datenordner, Updates, Audit-Log, Backup und Wiederherstellung.</p>
             </div>
 
             {storageStatus?.supported && (
@@ -1646,6 +1647,8 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
             )}
+
+            <UpdateSettingsCard />
 
             <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

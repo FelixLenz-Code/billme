@@ -1,31 +1,56 @@
-name: Publish Release
+name: Release AppImage
+
+# Builds the Billme desktop AppImage whenever a GitHub release is published and
+# attaches it to that release together with latest-linux.yml, which the in-app
+# updater (electron-updater) reads to find new versions.
+#
+# How to release: GitHub -> Releases -> "Draft a new release" -> new tag like
+# v0.3.0 -> "Publish release". The app version is taken from the tag.
 
 on:
-  push:
-    tags:
-      - v*
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish (for example v1.2.3)
+        description: Tag of an existing release to (re)build, e.g. v0.3.0
         required: true
         type: string
-
-env:
-  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
 
+env:
+  RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+
+concurrency:
+  group: release-appimage-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
 jobs:
-  validate:
-    name: Validate (Desktop + Pro)
-    runs-on: ubuntu-latest
+  appimage:
+    name: Build AppImage (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
+      - name: Derive version from tag
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$RELEASE_TAG' is not a version like v1.2.3"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_TAG }}
+
+      - name: Install system packages for native modules
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -41,101 +66,44 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Desktop typecheck
+      - name: Typecheck
         run: pnpm -C apps/desktop typecheck
 
-      - name: Desktop tests
+      - name: Tests
         run: pnpm -C apps/desktop test --run
 
-      - name: Pro typecheck
-        run: pnpm -C apps/pro-desktop typecheck
+      - name: Set app version from tag
+        run: |
+          cd apps/desktop
+          npm pkg set version="$VERSION"
+          node -e "console.log('Building Billme', require('./package.json').version)"
 
-      - name: Pro tests
-        run: pnpm -C apps/pro-desktop test --run
+      - name: Rebuild native modules for Electron
+        run: pnpm -C apps/desktop exec electron-builder install-app-deps
 
-  build:
-    name: Build ${{ matrix.app.name }} Release (${{ matrix.os }})
-    needs: [validate]
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - ubuntu-latest
-          - macos-latest
-          - windows-latest
-        app:
-          - name: desktop
-            dir: apps/desktop
-          - name: pro
-            dir: apps/pro-desktop
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_TAG }}
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.0.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install native app dependencies for Electron
-        run: pnpm -C ${{ matrix.app.dir }} exec electron-builder install-app-deps
-
-      - name: Build distributables
-        run: pnpm -C ${{ matrix.app.dir }} build && pnpm -C ${{ matrix.app.dir }} exec electron-builder --config electron-builder.yml --publish never
+      - name: Build AppImage
+        run: |
+          pnpm -C apps/desktop build
+          pnpm -C apps/desktop exec electron-builder --config electron-builder.yml --linux AppImage --x64 --publish never
 
       - name: Verify packaged native modules
-        run: node ${{ matrix.app.dir }}/scripts/verify-native-packaging.mjs
+        run: node apps/desktop/scripts/verify-native-packaging.mjs
 
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.app.name }}-release-${{ matrix.os }}-${{ env.RELEASE_TAG }}
-          path: |
-            ${{ matrix.app.dir }}/release/**/*.AppImage
-            ${{ matrix.app.dir }}/release/**/*.dmg
-            ${{ matrix.app.dir }}/release/**/* Setup *.exe
-            ${{ matrix.app.dir }}/release/**/*.deb
-            ${{ matrix.app.dir }}/release/**/*.rpm
-            ${{ matrix.app.dir }}/release/**/*.zip
-            ${{ matrix.app.dir }}/release/**/*.blockmap
-            ${{ matrix.app.dir }}/release/**/latest*.yml
-          if-no-files-found: error
+      - name: Verify update metadata
+        run: |
+          cd apps/desktop/release
+          ls -la
+          test -f latest-linux.yml || { echo "::error::latest-linux.yml missing"; exit 1; }
+          grep -q "^version: $VERSION$" latest-linux.yml || { echo "::error::latest-linux.yml has wrong version"; cat latest-linux.yml; exit 1; }
+          ls ./*.AppImage >/dev/null
+          grep -q "owner: FelixLenz-Code" linux-unpacked/resources/app-update.yml || {
+            echo "::error::app-update.yml does not point to FelixLenz-Code/billme"; cat linux-unpacked/resources/app-update.yml; exit 1; }
 
-  publish:
-    name: Publish GitHub Release
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download release artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: "*-release-*-${{ env.RELEASE_TAG }}"
-          path: release-assets
-          merge-multiple: true
-
-      - name: Publish GitHub release with notes and assets
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          generate_release_notes: true
-          files: |
-            release-assets/**/*.AppImage
-            release-assets/**/*.dmg
-            release-assets/**/* Setup *.exe
-            release-assets/**/*.deb
-            release-assets/**/*.rpm
-            release-assets/**/*.zip
-            release-assets/**/*.blockmap
-            release-assets/**/latest*.yml
+      - name: Attach AppImage to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd apps/desktop/release
+          shopt -s nullglob
+          files=(./*.AppImage latest-linux.yml ./*.AppImage.blockmap)
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"

@@ -273,6 +273,10 @@ app.whenReady().then(async () => {
   }
 
   configDir = app.getPath('userData');
+  // The shared logger cannot resolve Electron in the bundled main process and
+  // would fall back to <cwd>/.test-logs. Log to the config dir until the data
+  // folder is known (switched below).
+  logger.setLogDir(path.join(configDir, 'logs'));
   const resolvedStorage = resolveDataDirAtStartup({
     configDir,
     dbFileName: PRODUCT_PROFILE.dbFileName,

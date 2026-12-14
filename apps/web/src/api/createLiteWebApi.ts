@@ -561,7 +561,8 @@ export const createLiteWebBillmeApi = ({ baseUrl, token, onAuthFailure, onReques
           error: 'Manual recurring runs are not available in the Billme Lite web shell yet.',
         });
       case 'updater:getStatus':
-        return parseResult(key, { status: 'idle' });
+      case 'updater:checkNow':
+        return parseResult(key, { status: 'idle', supported: false });
       case 'updater:downloadUpdate':
       case 'updater:quitAndInstall':
         return parseResult(key, { ok: true as const });

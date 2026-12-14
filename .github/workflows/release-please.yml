@@ -1,9 +1,9 @@
 name: Release Please
 
+# Fork: releases are created by hand on GitHub (see publish-release.yml), so
+# release-please only runs when started manually. It needs the
+# RELEASE_PLEASE_TOKEN secret, which this fork does not have.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:

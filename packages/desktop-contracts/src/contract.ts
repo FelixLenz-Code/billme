@@ -47,6 +47,12 @@ const updateStatusSchema = z.object({
   version: z.string().optional(),
   error: z.string().optional(),
   progress: z.number().optional(),
+  // Version of the running app.
+  currentVersion: z.string().optional(),
+  // false when updates cannot be installed (dev build, not started as AppImage).
+  supported: z.boolean().optional(),
+  // ISO timestamp of the last completed check.
+  lastChecked: z.string().optional(),
 });
 
 const deleteWithReasonSchema = z.object({
@@ -957,6 +963,11 @@ export const ipcRoutes = {
 
   'updater:getStatus': {
     channel: 'updater:get-status',
+    args: z.undefined(),
+    result: updateStatusSchema,
+  },
+  'updater:checkNow': {
+    channel: 'updater:check-now',
     args: z.undefined(),
     result: updateStatusSchema,
   },
