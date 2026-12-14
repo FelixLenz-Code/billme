@@ -71,10 +71,31 @@ export const decisionSchema = z.object({
   decisionTextVersion: z.string().min(1),
 });
 
+// Where the client IP used for rate limiting comes from:
+// - socket: the TCP peer address (default; cannot be spoofed)
+// - x-forwarded-for: behind a reverse proxy that appends the client IP; the
+//   LAST entry is used (earlier entries are client-controlled)
+// - cf-connecting-ip: behind Cloudflare (set by Cloudflare)
+export type ClientIpSource = 'socket' | 'x-forwarded-for' | 'cf-connecting-ip';
+
 export type PortalConfig = {
   publishApiKey?: string;
   publicBaseUrl?: string;
   requirePublishApiKey?: boolean;
+  clientIpSource?: ClientIpSource;
+  // Largest accepted PDF upload (default 20 MB).
+  maxPdfBytes?: number;
+};
+
+const DEFAULT_MAX_PDF_BYTES = 20 * 1024 * 1024;
+
+// "true"/"1"/"yes"/"on" -> true, "false"/"0"/"no"/"off" -> false, else fallback.
+export const parseBooleanFlag = (value: string | undefined, fallback: boolean): boolean => {
+  if (value === undefined) return fallback;
+  const v = value.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(v)) return true;
+  if (['0', 'false', 'no', 'off'].includes(v)) return false;
+  return fallback;
 };
 
 const inferCustomerRef = (snapshot: unknown, fallbackToken: string): string => {
@@ -119,16 +140,23 @@ const RATE_LIMITS = {
 const rateBuckets = new Map<string, RateBucketState>();
 const MAX_RATE_BUCKETS = 5_000;
 
-const getClientIdentifier = (c: any): string => {
-  const cfIp = c.req.header('cf-connecting-ip');
-  if (cfIp) return String(cfIp);
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]?.trim() || 'unknown';
-  return 'unknown';
+export const getClientIdentifier = (c: any, source: ClientIpSource = 'socket'): string => {
+  if (source === 'cf-connecting-ip') {
+    const cfIp = c.req.header('cf-connecting-ip');
+    return cfIp ? String(cfIp).trim() : 'unknown';
+  }
+  if (source === 'x-forwarded-for') {
+    const forwarded = c.req.header('x-forwarded-for');
+    const parts = forwarded ? String(forwarded).split(',').map((p: string) => p.trim()).filter(Boolean) : [];
+    return parts[parts.length - 1] ?? 'unknown';
+  }
+  // @hono/node-server exposes the Node request as c.env.incoming.
+  const remote = c.env?.incoming?.socket?.remoteAddress;
+  return typeof remote === 'string' && remote ? remote : 'unknown';
 };
 
 const checkRateLimit = (
-  c: any,
+  clientId: string,
   bucket: keyof typeof RATE_LIMITS,
 ): { ok: true } | { ok: false; retryAfterSec: number } => {
   const cfg = RATE_LIMITS[bucket];
@@ -147,7 +175,7 @@ const checkRateLimit = (
     }
     if (oldestKey) rateBuckets.delete(oldestKey);
   }
-  const key = `${bucket}:${getClientIdentifier(c)}`;
+  const key = `${bucket}:${clientId}`;
   const existing = rateBuckets.get(key);
 
   if (!existing || existing.resetAt <= now) {
@@ -220,6 +248,9 @@ const checkPublishAuth = (
 
 export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: PortalConfig }) => {
   const app = new Hono();
+  const rateLimit = (c: any, bucket: keyof typeof RATE_LIMITS) =>
+    checkRateLimit(getClientIdentifier(c, deps.config.clientIpSource ?? 'socket'), bucket);
+  const maxPdfBytes = deps.config.maxPdfBytes ?? DEFAULT_MAX_PDF_BYTES;
   const publicOrigin = (() => {
     const base = deps.config.publicBaseUrl?.trim();
     if (!base) return null;
@@ -371,6 +402,9 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
       if (!token || token.length < 16) return c.json({ error: 'token required' }, 400);
 
       const pdfFile = form.get('pdf');
+      if (pdfFile && typeof pdfFile !== 'string' && pdfFile.size > maxPdfBytes) {
+        return c.json({ error: 'pdf_too_large' }, 413);
+      }
       const pdfKey = pdfFile && typeof pdfFile !== 'string' ? `offer-${Date.now()}-${tokenHashPrefix(token)}.pdf` : null;
       if (pdfKey && pdfFile && typeof pdfFile !== 'string') {
         const buf = new Uint8Array(await pdfFile.arrayBuffer());
@@ -433,6 +467,9 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
       if (!customerRef) return c.json({ error: 'customerRef required' }, 400);
 
       const pdfFile = form.get('pdf');
+      if (pdfFile && typeof pdfFile !== 'string' && pdfFile.size > maxPdfBytes) {
+        return c.json({ error: 'pdf_too_large' }, 413);
+      }
       const pdfKey = pdfFile && typeof pdfFile !== 'string' ? `invoice-${Date.now()}-${tokenHashPrefix(token)}.pdf` : null;
       if (pdfKey && pdfFile && typeof pdfFile !== 'string') {
         const buf = new Uint8Array(await pdfFile.arrayBuffer());
@@ -456,7 +493,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/customers/:token/documents', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -496,7 +533,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/customers/:token', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.text('Zu viele Anfragen. Bitte später erneut versuchen.', 429);
@@ -571,7 +608,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/d/:documentId', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -676,7 +713,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/d/:documentId/pdf', async (c) => {
     applySensitiveResponseHeaders(c, { allowFrameFromSameOrigin: true });
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -692,7 +729,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.post('/d/:documentId/decision', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenDecision');
+    const rl = rateLimit(c, 'tokenDecision');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -738,7 +775,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/offers/:token', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -924,7 +961,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/invoices/:token', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -1028,7 +1065,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/offers/:token/pdf', async (c) => {
     applySensitiveResponseHeaders(c, { allowFrameFromSameOrigin: true });
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -1045,7 +1082,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/invoices/:token/pdf', async (c) => {
     applySensitiveResponseHeaders(c, { allowFrameFromSameOrigin: true });
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -1061,7 +1098,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.post('/offers/:token/decision', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenDecision');
+    const rl = rateLimit(c, 'tokenDecision');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);
@@ -1117,7 +1154,7 @@ export const createApp = (deps: { store: OfferStore; pdf: PdfStore; config: Port
 
   app.get('/offers/:token/status', async (c) => {
     applySensitiveResponseHeaders(c);
-    const rl = checkRateLimit(c, 'tokenRead');
+    const rl = rateLimit(c, 'tokenRead');
     if (!rl.ok) {
       c.header('Retry-After', String(rl.retryAfterSec));
       return c.json({ error: 'rate_limited' }, 429);

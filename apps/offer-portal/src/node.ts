@@ -1,6 +1,6 @@
 import { serve } from '@hono/node-server';
 import { z } from 'zod';
-import { createApp } from './app';
+import { createApp, parseBooleanFlag } from './app';
 import fs from 'fs';
 import path from 'path';
 import { createNodeFsPdfStore } from './storage/nodeFs';
@@ -10,7 +10,11 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3001),
   HOST: z.string().default('127.0.0.1'),
   PUBLISH_API_KEY: z.string().min(1).optional(),
-  REQUIRE_PUBLISH_API_KEY: z.coerce.boolean().optional(),
+  // z.coerce.boolean() would turn "false" into true: parse explicitly.
+  REQUIRE_PUBLISH_API_KEY: z.string().optional(),
+  // socket | x-forwarded-for | cf-connecting-ip (see PortalConfig.clientIpSource)
+  CLIENT_IP_SOURCE: z.enum(['socket', 'x-forwarded-for', 'cf-connecting-ip']).default('socket'),
+  MAX_PDF_MB: z.coerce.number().positive().max(200).default(20),
   PUBLIC_BASE_URL: z.string().optional(),
   DATABASE_PATH: z.string().default('./data/offer-portal.sqlite'),
   STORAGE_DIR: z.string().default('./storage'),
@@ -47,7 +51,9 @@ const app = createApp({
     publishApiKey: env.PUBLISH_API_KEY,
     publicBaseUrl: env.PUBLIC_BASE_URL,
     // Fail closed by default: require an API key unless explicitly disabled.
-    requirePublishApiKey: env.REQUIRE_PUBLISH_API_KEY ?? true,
+    requirePublishApiKey: parseBooleanFlag(env.REQUIRE_PUBLISH_API_KEY, true),
+    clientIpSource: env.CLIENT_IP_SOURCE,
+    maxPdfBytes: env.MAX_PDF_MB * 1024 * 1024,
   },
 });
 

@@ -79,7 +79,8 @@ const createWindow = async () => {
       preload: path.join(appDir, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: !process.env.BILLME_E2E,
+      // The renderer sandbox may only be relaxed for unpackaged E2E runs.
+      sandbox: app.isPackaged || !process.env.BILLME_E2E,
     },
   });
   mainWindow = win;
@@ -261,7 +262,8 @@ process.on('uncaughtException', (error: Error) => {
 });
 
 app.whenReady().then(async () => {
-  const e2eUserDataDir = process.env.BILLME_E2E_USER_DATA_DIR;
+  // Test-only overrides are ignored in packaged builds.
+  const e2eUserDataDir = app.isPackaged ? undefined : process.env.BILLME_E2E_USER_DATA_DIR;
   if (e2eUserDataDir) {
     app.setPath('userData', e2eUserDataDir);
     app.setPath('cache', process.env.BILLME_E2E_CACHE_DIR ?? path.join(e2eUserDataDir, 'cache'));
@@ -301,7 +303,7 @@ app.whenReady().then(async () => {
       if (!dataDir) throw new Error('dataDir not initialized');
       return dataDir;
     },
-    forceConfigured: Boolean(process.env.BILLME_E2E || process.env.BILLME_E2E_USER_DATA_DIR),
+    forceConfigured: !app.isPackaged && Boolean(process.env.BILLME_E2E || process.env.BILLME_E2E_USER_DATA_DIR),
     getDb,
     closeDb,
     lock: () => {

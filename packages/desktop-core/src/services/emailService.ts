@@ -54,6 +54,38 @@ export interface EmailResult {
   error?: string;
 }
 
+const isLocalSmtpHost = (host: string): boolean =>
+  ['localhost', '127.0.0.1', '::1'].includes(host.trim().toLowerCase());
+
+// Without implicit TLS (port 465) the connection must still be upgraded via
+// STARTTLS: otherwise an attacker on the network can strip STARTTLS and read
+// the SMTP password and the invoice. Only a local relay may stay plaintext.
+export const createSmtpTransport = (config: SmtpConfig) =>
+  nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.secure,
+    requireTLS: !config.secure && !isLocalSmtpHost(config.host),
+    auth: {
+      user: config.auth.user,
+      pass: config.auth.pass,
+    },
+  });
+
+const escapeHtml = (value: string): string =>
+  value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+// Plain text -> HTML body: escape first, then keep line breaks.
+export const textToHtml = (text: string): string => escapeHtml(text).replace(/\r?\n/g, '<br>');
+
+// Display names must not break out of the quoted-string in a header.
+const headerName = (name: string): string => name.replace(/[\r\n"\\<>]/g, ' ').trim();
+
 export const sendViaSMTP = async (
   config: SmtpConfig,
   options: EmailOptions,
@@ -61,15 +93,7 @@ export const sendViaSMTP = async (
   await enforceRateLimit();
 
   try {
-    const transporter = nodemailer.createTransport({
-      host: config.host,
-      port: config.port,
-      secure: config.secure,
-      auth: {
-        user: config.auth.user,
-        pass: config.auth.pass,
-      },
-    });
+    const transporter = createSmtpTransport(config);
 
     await transporter.verify();
 
@@ -80,11 +104,11 @@ export const sendViaSMTP = async (
 
     const info = await withRetry(
       () => transporter.sendMail({
-        from: `"${options.from.name}" <${options.from.email}>`,
-        to: `"${options.to.name}" <${options.to.email}>`,
+        from: { name: headerName(options.from.name), address: options.from.email },
+        to: { name: headerName(options.to.name), address: options.to.email },
         subject: options.subject,
         text: options.text,
-        html: options.html ?? options.text.replace(/\n/g, '<br>'),
+        html: options.html ?? textToHtml(options.text),
         attachments,
       }),
       {
@@ -139,11 +163,11 @@ export const sendViaResend = async (
           Authorization: `Bearer ${config.apiKey}`,
         },
         body: JSON.stringify({
-          from: `${options.from.name} <${options.from.email}>`,
-          to: [`${options.to.name} <${options.to.email}>`],
+          from: `"${headerName(options.from.name)}" <${options.from.email}>`,
+          to: [`"${headerName(options.to.name)}" <${options.to.email}>`],
           subject: options.subject,
           text: options.text,
-          html: options.html ?? options.text.replace(/\n/g, '<br>'),
+          html: options.html ?? textToHtml(options.text),
           attachments,
         }),
       }),
@@ -209,15 +233,7 @@ export const testEmailConfig = async (
   if (provider === 'smtp') {
     const config = providerConfig as SmtpConfig;
     try {
-      const transporter = nodemailer.createTransport({
-        host: config.host,
-        port: config.port,
-        secure: config.secure,
-        auth: {
-          user: config.auth.user,
-          pass: config.auth.pass,
-        },
-      });
+      const transporter = createSmtpTransport(config);
 
       await transporter.verify();
 

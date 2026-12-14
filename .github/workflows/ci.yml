@@ -58,6 +58,9 @@ jobs:
       - name: Desktop build
         run: pnpm -C apps/desktop build
 
+      - name: Offer portal tests
+        run: pnpm -C apps/offer-portal test
+
       - name: Offer portal build
         run: pnpm -C apps/offer-portal build
 
