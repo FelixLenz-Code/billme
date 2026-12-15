@@ -33,6 +33,8 @@ import { useSettingsQuery } from './hooks/useSettings';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { StorageSetupWizard } from './components/StorageSetupWizard';
 import { useStorageStatusQuery } from './hooks/useStorage';
+import { useSecurityStatusQuery } from './hooks/useSecurity';
+import { UnlockScreen } from './components/UnlockScreen';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { shouldShowBusinessOnboarding } from '@billme/ui';
@@ -40,6 +42,13 @@ import { MOCK_SETTINGS } from './data/mockData';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '@billme/server-core/services';
 
 const RootLayout: React.FC = () => {
+  const { data: security } = useSecurityStatusQuery();
+  // Encrypted and not yet unlocked: nothing else can load data.
+  if (security?.locked) return <UnlockScreen />;
+  return <UnlockedLayout />;
+};
+
+const UnlockedLayout: React.FC = () => {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [showShortcuts, setShowShortcuts] = React.useState(false);

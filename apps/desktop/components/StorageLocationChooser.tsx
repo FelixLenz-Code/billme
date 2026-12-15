@@ -111,7 +111,8 @@ export const StorageLocationChooser: React.FC<StorageLocationChooserProps> = ({
   const inspection = phase.kind === 'candidate' || phase.kind === 'working' ? phase.inspection : null;
   const busy = phase.kind === 'inspecting' || phase.kind === 'working';
   const foundDb = inspection?.database;
-  const canOpenFound = Boolean(inspection?.hasDatabase && foundDb?.isBillme);
+  // Encrypted databases are opened too; Billme then asks for their password.
+  const canOpenFound = Boolean(inspection?.hasDatabase && (foundDb?.isBillme || foundDb?.encrypted));
 
   return (
     <div className="space-y-4">

@@ -7,6 +7,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { looksLikeEncryptedDatabase } from './dataCrypto';
 
 export const STORAGE_CONFIG_FILE = 'storage.json';
 // Written into every data folder. Lets us tell "the data folder is missing"
@@ -139,6 +140,41 @@ export const writeStorageConfig = (configDir: string, config: StorageConfig): vo
 
 export const hasMarker = (dir: string): boolean => fs.existsSync(path.join(dir, DATA_MARKER_FILE));
 
+export interface DataMarker {
+  app: 'billme';
+  id: string;
+  createdAt: string;
+  note?: string;
+  // Present when the folder is encrypted (database, backups, PDFs).
+  encryption?: { version: 1; salt: string; wrappedKey: string };
+}
+
+export const readMarker = (dir: string): DataMarker | null => {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(dir, DATA_MARKER_FILE), 'utf8')) as Partial<DataMarker>;
+    if (typeof parsed.id !== 'string' || !parsed.id) return null;
+    return {
+      app: 'billme',
+      id: parsed.id,
+      createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
+      note: parsed.note,
+      encryption:
+        parsed.encryption && typeof parsed.encryption.salt === 'string' && typeof parsed.encryption.wrappedKey === 'string'
+          ? { version: 1, salt: parsed.encryption.salt, wrappedKey: parsed.encryption.wrappedKey }
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const writeMarker = (dir: string, marker: DataMarker): void => {
+  const file = path.join(dir, DATA_MARKER_FILE);
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(marker, null, 2));
+  fs.renameSync(tmp, file);
+};
+
 export const ensureMarker = (dir: string): void => {
   const file = path.join(dir, DATA_MARKER_FILE);
   if (fs.existsSync(file)) return;
@@ -237,7 +273,7 @@ export const findBackupFiles = (dir: string, dbFileName: string): BackupFileInfo
       if (!BACKUP_EXT.test(name)) continue;
       if (folder === dir && name === dbFileName) continue;
       const full = path.join(folder, name);
-      if (!isSqliteFile(full)) continue;
+      if (!isSqliteFile(full) && !looksLikeEncryptedDatabase(full)) continue;
       const stat = fs.statSync(full);
       found.push({ path: full, name, sizeBytes: stat.size, modifiedAt: stat.mtime.toISOString() });
     }
@@ -356,7 +392,11 @@ export const copyDataDir = async (opts: CopyDataOptions): Promise<void> => {
       }
     }
 
-    ensureMarker(toDir);
+    // Keep the folder id and encryption salt: the keyring entry and the
+    // encrypted PDFs depend on them.
+    const sourceMarker = readMarker(fromDir);
+    if (sourceMarker) writeMarker(toDir, sourceMarker);
+    else ensureMarker(toDir);
     created.push(path.join(toDir, DATA_MARKER_FILE));
   } catch (error) {
     for (const p of created.reverse()) {
@@ -419,7 +459,9 @@ export interface RestoreDatabaseOptions {
 // `safetyCopyDir` first; returns that safety copy's path, if any.
 export const restoreDatabaseFile = (opts: RestoreDatabaseOptions): string | null => {
   const { targetDir, dbFileName } = opts;
-  if (!isSqliteFile(opts.backupPath)) throw new Error('Die gewählte Datei ist keine SQLite-Datenbank.');
+  if (!isSqliteFile(opts.backupPath) && !looksLikeEncryptedDatabase(opts.backupPath)) {
+    throw new Error('Die gewählte Datei ist keine SQLite-Datenbank.');
+  }
   fs.mkdirSync(targetDir, { recursive: true });
   const finalDb = path.join(targetDir, dbFileName);
   if (samePath(opts.backupPath, finalDb)) throw new Error('Das ist die aktuelle Datenbank selbst.');

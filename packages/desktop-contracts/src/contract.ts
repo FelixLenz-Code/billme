@@ -493,6 +493,8 @@ const storageDatabaseSummarySchema = z.object({
   offers: z.number().int(),
   // Last audit log entry (last change made in Billme), if any.
   lastActivity: z.string().nullable(),
+  // Encrypted with a password other than the current one (ask for it).
+  encrypted: z.boolean().default(false),
   error: z.string().optional(),
 });
 const storageBackupFileSchema = z.object({
@@ -516,12 +518,15 @@ const storageInspectResultSchema = z.object({
 });
 const storageInspectBackupArgsSchema = z.object({
   path: z.string().min(1),
+  // Password of an encrypted backup made with another password.
+  password: z.string().optional(),
 });
 const storageRestoreBackupArgsSchema = z.object({
   backupPath: z.string().min(1),
   // Data folder to restore into; omitted = current data folder (its database
   // is replaced, a safety copy is kept in backups/).
   targetPath: z.string().min(1).optional(),
+  backupPassword: z.string().optional(),
 });
 const storageRelocateArgsSchema = z.object({
   path: z.string().min(1),
@@ -533,6 +538,8 @@ const storageRelocateResultSchema = z.object({
   ok: z.boolean(),
   restarting: z.boolean(),
   error: z.string().optional(),
+  // Restore: the backup is encrypted with another password.
+  needsPassword: z.boolean().optional(),
 });
 
 export type RouteDef<Args extends z.ZodTypeAny, Result extends z.ZodTypeAny> = {
@@ -735,6 +742,40 @@ export const ipcRoutes = {
     channel: 'pdf:export',
     args: pdfExportArgsSchema,
     result: pdfExportResultSchema,
+  },
+  // Opens a temporary (decrypted) viewer copy.
+  'pdf:open': {
+    channel: 'pdf:open',
+    args: pdfExportArgsSchema,
+    result: okSchema,
+  },
+  // Plaintext copy at a location chosen in a save dialog.
+  'pdf:saveAs': {
+    channel: 'pdf:save-as',
+    args: pdfExportArgsSchema,
+    result: z.object({ path: z.string().nullable() }),
+  },
+
+  // Encryption of the data folder (database, backups, PDFs).
+  'security:getStatus': {
+    channel: 'security:get-status',
+    args: z.undefined(),
+    result: z.object({ supported: z.boolean(), encrypted: z.boolean(), locked: z.boolean() }),
+  },
+  'security:unlock': {
+    channel: 'security:unlock',
+    args: z.object({ password: z.string().min(1), remember: z.boolean().default(true) }),
+    result: z.object({ ok: z.boolean(), error: z.string().optional() }),
+  },
+  'security:enable': {
+    channel: 'security:enable',
+    args: z.object({ password: z.string().min(1) }),
+    result: z.object({ ok: z.boolean(), restarting: z.boolean(), error: z.string().optional() }),
+  },
+  'security:changePassword': {
+    channel: 'security:change-password',
+    args: z.object({ current: z.string().min(1), next: z.string().min(1) }),
+    result: z.object({ ok: z.boolean(), error: z.string().optional() }),
   },
 
   'window:minimize': {

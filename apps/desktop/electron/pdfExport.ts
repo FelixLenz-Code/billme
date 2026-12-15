@@ -1,17 +1,10 @@
 import { BrowserWindow } from 'electron';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import fs from 'fs';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 
-const ensureDir = (dir: string) => {
-  fs.mkdirSync(dir, { recursive: true });
-};
 
-// Exported documents always go to the "exports" folder inside the
-// user-selected data folder.
-const resolveExportsDir = (dataDir: string) => path.join(dataDir, 'exports');
 
 const sanitizeFilePart = (value: string) => {
   return value
@@ -36,13 +29,10 @@ export const exportPdf = async (params: {
   kind: 'invoice' | 'offer';
   id: string;
   suggestedName: string;
-  dataDir: string;
-}): Promise<{ path: string; bytes: Uint8Array }> => {
-  const exportsDir = resolveExportsDir(params.dataDir);
-  ensureDir(exportsDir);
-
+}): Promise<{ fileName: string; bytes: Uint8Array }> => {
+  // Renders only; storing (encrypted in the data folder, as viewer copy or at
+  // a chosen location) is up to the caller.
   const fileName = `${sanitizeFilePart(params.suggestedName || `${params.kind}-${params.id}`)}.pdf`;
-  const destPath = path.join(exportsDir, fileName);
 
   const win = new BrowserWindow({
     show: false,
@@ -81,13 +71,11 @@ export const exportPdf = async (params: {
   });
 
   const bytes = new Uint8Array(buffer);
-  fs.writeFileSync(destPath, bytes);
-
   try {
     win.destroy();
   } catch {
     // ignore
   }
 
-  return { path: destPath, bytes };
+  return { fileName, bytes };
 };
