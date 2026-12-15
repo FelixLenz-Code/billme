@@ -491,7 +491,8 @@ export const appSettingsSchema = z.object({
   revenueAlerts: z
     .object({
       enabled: z.boolean().default(true),
-      thresholds: z.array(z.number().positive()).max(10).default([5000, 12000, 24000]),
+      // 0 = unused slot (ignored when evaluating)
+      thresholds: z.array(z.number().nonnegative()).max(10).default([5000, 12000, 24000]),
       // year -> highest threshold the user has already acknowledged
       acknowledged: z.record(z.string(), z.number()).default({}),
     })
