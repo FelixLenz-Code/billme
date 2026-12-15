@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, Database } from 'lucide-react';
+import { AlertTriangle, Database, Lock } from 'lucide-react';
 import type { ipc } from '../ipc/client';
 
 export type DatabaseSummaryData = Awaited<ReturnType<typeof ipc.storage.inspectBackup>>;
@@ -22,6 +22,14 @@ const Stat: React.FC<{ label: string; value: React.ReactNode }> = ({ label, valu
 
 // Compact description of what a Billme database (live DB or backup) contains.
 export const DatabaseSummary: React.FC<{ summary: DatabaseSummaryData; title?: string }> = ({ summary, title }) => {
+  if (!summary.isBillme && summary.encrypted) {
+    return (
+      <p className="flex items-start gap-2 rounded-2xl border border-black/8 bg-white p-3 text-sm text-gray-700">
+        <Lock className="mt-0.5 h-4 w-4 shrink-0" />
+        Verschlüsselte Datenbank – der Inhalt ist erst mit dem zugehörigen Passwort sichtbar.
+      </p>
+    );
+  }
   if (!summary.isBillme) {
     return (
       <p className="flex items-start gap-2 rounded-2xl bg-error-bg p-3 text-sm text-error">

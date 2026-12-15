@@ -17,6 +17,8 @@ import { DunningResultModal } from './DunningResultModal';
 import { DunningLevelPreviewModal } from './DunningLevelPreviewModal';
 import { StorageLocationChooser } from './StorageLocationChooser';
 import { UpdateSettingsCard } from './UpdateSettingsCard';
+import { EncryptionPanel } from './EncryptionPanel';
+import { BackupRestorePanel } from './BackupRestorePanel';
 import { useStorageStatusQuery } from '../hooks/useStorage';
 
 const normalizeCategoryName = (value: string): string => value.trim();
@@ -31,7 +33,6 @@ export const SettingsView: React.FC = () => {
   const setSettingsMutation = useSetSettingsMutation();
   const [settings, setSettings] = useState<AppSettings>(loadedSettings ?? MOCK_SETTINGS);
   const [showSaveToast, setShowSaveToast] = useState(false);
-  const [backupPath, setBackupPath] = useState('');
   const [auditResult, setAuditResult] = useState<
     { ok: boolean; count: number; errors: { sequence: number; message: string }[] } | null
   >(null);
@@ -1700,6 +1701,15 @@ export const SettingsView: React.FC = () => {
               </div>
             )}
 
+            {storageStatus?.supported && (
+              <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
+                <div>
+                  <h4 className="text-lg font-bold text-gray-900">Verschlüsselung</h4>
+                </div>
+                <EncryptionPanel />
+              </div>
+            )}
+
             <UpdateSettingsCard />
 
             <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
@@ -1818,48 +1828,12 @@ export const SettingsView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    value={backupPath}
-                    onChange={(e) => setBackupPath(e.target.value)}
-                    placeholder="Pfad zur .sqlite Sicherung..."
-                    className="flex-1 bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
-                  />
-                  <button
-                    onClick={async () => {
-                      try {
-                        const picked = await ipc.dialog.pickFile({ title: 'Sicherung auswählen' });
-                        if (picked.path) setBackupPath(picked.path);
-                      } catch (e) {
-                        alert(`Dateiauswahl fehlgeschlagen: ${String(e)}`);
-                      }
-                    }}
-                    className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 transition-colors whitespace-nowrap"
-                  >
-                    Datei wählen
-                  </button>
-                  <button
-                    onClick={async () => {
-                      if (!backupPath.trim()) {
-                        alert('Bitte zuerst eine Sicherungsdatei auswählen.');
-                        return;
-                      }
-                      const ok = window.confirm(
-                        'Achtung: Beim Wiederherstellen werden die aktuellen Daten durch die gewählte Sicherung ersetzt.\n\nFortfahren?'
-                      );
-                      if (!ok) return;
-                      try {
-                        const res = await ipc.db.restore({ path: backupPath.trim() });
-                        alert(`Restore abgeschlossen:\n${JSON.stringify(res, null, 2)}`);
-                      } catch (e) {
-                        alert(`Restore fehlgeschlagen: ${String(e)}`);
-                      }
-                    }}
-                    className="px-5 py-3 rounded-xl font-bold bg-black text-white hover:bg-gray-800 transition-colors whitespace-nowrap"
-                  >
-                    Restore
-                  </button>
-              </div>
+              {storageStatus?.supported && (
+                <div className="space-y-2 border-t border-gray-200 pt-4">
+                  <p className="text-sm font-bold text-gray-900">Aus Backup wiederherstellen</p>
+                  <BackupRestorePanel status={storageStatus} />
+                </div>
+              )}
             </div>
 
             {/* Automatisches Offsite-Backup */}

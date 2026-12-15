@@ -28,9 +28,11 @@ export interface EmailOptions {
   subject: string;
   text: string;
   html?: string;
+  // Either a file path or the content itself (e.g. a PDF decrypted in memory).
   attachments?: Array<{
     filename: string;
-    path: string;
+    path?: string;
+    content?: Uint8Array;
   }>;
 }
 
@@ -53,6 +55,12 @@ export interface EmailResult {
   messageId?: string;
   error?: string;
 }
+
+// Logs must not contain full customer e-mail addresses.
+export const maskEmail = (email: string): string => {
+  const [local = '', domain = ''] = email.split('@');
+  return domain ? `${local.slice(0, 1)}***@${domain}` : '***';
+};
 
 const isLocalSmtpHost = (host: string): boolean =>
   ['localhost', '127.0.0.1', '::1'].includes(host.trim().toLowerCase());
@@ -97,10 +105,11 @@ export const sendViaSMTP = async (
 
     await transporter.verify();
 
-    const attachments: Attachment[] = (options.attachments ?? []).map((att) => ({
-      filename: att.filename,
-      path: att.path,
-    }));
+    const attachments: Attachment[] = (options.attachments ?? []).map((att) =>
+      att.content
+        ? { filename: att.filename, content: Buffer.from(att.content) }
+        : { filename: att.filename, path: att.path },
+    );
 
     const info = await withRetry(
       () => transporter.sendMail({
@@ -120,7 +129,7 @@ export const sendViaSMTP = async (
     );
 
     lastEmailSent = Date.now();
-    logger.info('EmailService', 'Email sent successfully via SMTP', { to: options.to.email });
+    logger.info('EmailService', 'Email sent successfully via SMTP', { to: maskEmail(options.to.email) });
 
     return {
       success: true,
@@ -128,7 +137,7 @@ export const sendViaSMTP = async (
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    logger.error('EmailService', 'Failed to send email via SMTP', error as Error, { to: options.to.email });
+    logger.error('EmailService', 'Failed to send email via SMTP', error as Error, { to: maskEmail(options.to.email) });
     return {
       success: false,
       error: message,
@@ -147,7 +156,9 @@ export const sendViaResend = async (
 
     const attachments = await Promise.all(
       (options.attachments ?? []).map(async (att) => {
-        const content = await fs.readFile(att.path, { encoding: 'base64' });
+        const content = att.content
+          ? Buffer.from(att.content).toString('base64')
+          : await fs.readFile(att.path ?? '', { encoding: 'base64' });
         return {
           filename: att.filename,
           content,
@@ -198,7 +209,7 @@ export const sendViaResend = async (
     const result = (await response.json()) as { id: string };
 
     lastEmailSent = Date.now();
-    logger.info('EmailService', 'Email sent successfully via Resend', { to: options.to.email });
+    logger.info('EmailService', 'Email sent successfully via Resend', { to: maskEmail(options.to.email) });
 
     return {
       success: true,
@@ -206,7 +217,7 @@ export const sendViaResend = async (
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    logger.error('EmailService', 'Failed to send email via Resend', error as Error, { to: options.to.email });
+    logger.error('EmailService', 'Failed to send email via Resend', error as Error, { to: maskEmail(options.to.email) });
     return {
       success: false,
       error: message,

@@ -279,7 +279,18 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
       return { ok: true } as IpcResult<K>;
     }
     case 'einvoice:exportXRechnung':
+    case 'pdf:saveAs':
       return { path: null } as IpcResult<K>;
+    case 'pdf:open':
+      return { ok: true } as IpcResult<K>;
+    case 'security:getStatus':
+      // No local data folder in the demo: encryption is not available.
+      return { supported: false, encrypted: false, locked: false } as IpcResult<K>;
+    case 'security:unlock':
+    case 'security:changePassword':
+      return { ok: false, error: 'Im Demo-Modus nicht verfügbar' } as IpcResult<K>;
+    case 'security:enable':
+      return { ok: false, restarting: false, error: 'Im Demo-Modus nicht verfügbar' } as IpcResult<K>;
     case 'invoices:cancel': {
       const { id } = args as IpcArgs<'invoices:cancel'>;
       const idx = invoices.findIndex((i) => i.id === id);
@@ -644,6 +655,7 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
         invoices: 0,
         offers: 0,
         lastActivity: null,
+        encrypted: false,
         error: 'Im Demo-Modus nicht verfügbar',
       } as IpcResult<K>;
     case 'storage:keepCurrent':

@@ -56,6 +56,9 @@ import { getCurrentUpdateStatus, checkForUpdateNow, downloadUpdate, quitAndInsta
 import { getInvoiceDunningStatus } from '../services/dunningService';
 import { PRODUCT_PROFILE } from '../productProfile';
 import type { StorageController } from './storageController';
+import type { SecurityController } from './securityController';
+import { storeExportFile, writeViewerCopy } from './exportStore';
+import { ENCRYPTED_FILE_SUFFIX, decryptBuffer } from './dataCrypto';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '@billme/server-core/services';
 
 const normalizeInvoiceTaxData = (doc: Invoice, settings: AppSettings): Invoice => {
@@ -117,12 +120,14 @@ export const registerIpcHandlers = (
     // User-selected data folder (database, backups, exports, logs).
     getDataDir: DataDirProvider;
     getStorage: () => StorageController;
+    getSecurity: () => SecurityController;
     getMainWindow: () => BrowserWindow | null;
   },
 ) => {
   const requireDb = deps.requireDb;
   const getDataDir = deps.getDataDir;
   const getStorage = deps.getStorage;
+  const getSecurity = deps.getSecurity;
   const getMainWindow = deps.getMainWindow;
 
   // Everything lives in the data folder; there are no separate export/backup folders.
@@ -391,42 +396,57 @@ export const registerIpcHandlers = (
     return exportAuditCsv(db);
   });
 
-  register(ipcMain, 'pdf:export', async ({ kind, id }) => {
+  // Renders a document as PDF; invoices get the ZUGFeRD XML embedded when
+  // e-invoicing is enabled (also for e-mail and portal).
+  const renderDocumentPdf = async (
+    kind: 'invoice' | 'offer',
+    id: string,
+  ): Promise<{ fileName: string; bytes: Uint8Array }> => {
     const db = requireDb();
-    const dataDir = getDataDir();
-
     if (kind === 'offer') {
       const offer = getOffer(db, id);
       if (!offer) throw new Error('Offer not found');
-      const res = await exportPdf({
-        kind: 'offer',
-        id,
-        suggestedName: `${offer.number || 'offer'}-${offer.client || id}`,
-        dataDir,
-      });
-      return { path: res.path };
+      return exportPdf({ kind: 'offer', id, suggestedName: `${offer.number || 'offer'}-${offer.client || id}` });
     }
-
     const invoice = getInvoice(db, id);
     if (!invoice) throw new Error('Invoice not found');
     const res = await exportPdf({
       kind: 'invoice',
       id,
       suggestedName: `${invoice.number || 'invoice'}-${invoice.client || id}`,
-      dataDir,
     });
     const settings = requireSettings(db);
-    if (settings.eInvoice?.enabled) {
-      const normalized = normalizeInvoiceForEinvoice(invoice, settings);
-      const xml = buildZugferdXml(normalized);
-      const finalBytes = await embedZugferdInPdf({
-        pdfBytes: res.bytes,
-        xml,
-        invoiceNumber: invoice.number,
-      });
-      fs.writeFileSync(res.path, finalBytes);
-    }
-    return { path: res.path };
+    if (!settings.eInvoice?.enabled) return res;
+    const xml = buildZugferdXml(normalizeInvoiceForEinvoice(invoice, settings));
+    const bytes = await embedZugferdInPdf({ pdfBytes: res.bytes, xml, invoiceNumber: invoice.number });
+    return { fileName: res.fileName, bytes };
+  };
+
+  // Stored in <data folder>/exports (encrypted when the folder is encrypted).
+  register(ipcMain, 'pdf:export', async ({ kind, id }) => {
+    const res = await renderDocumentPdf(kind, id);
+    return { path: storeExportFile(getDataDir(), res.fileName, res.bytes, getSecurity().fileKey()) };
+  });
+
+  // Opens a (decrypted) viewer copy from a private temp folder.
+  register(ipcMain, 'pdf:open', async ({ kind, id }) => {
+    const res = await renderDocumentPdf(kind, id);
+    const opened = await shell.openPath(writeViewerCopy(res.fileName, res.bytes));
+    if (opened) throw new Error(opened);
+    return { ok: true as const };
+  });
+
+  // Plaintext copy at a location the user chooses (e.g. to attach manually).
+  register(ipcMain, 'pdf:saveAs', async ({ kind, id }) => {
+    const res = await renderDocumentPdf(kind, id);
+    const picked = await dialog.showSaveDialog({
+      title: 'PDF speichern unter',
+      defaultPath: res.fileName,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (picked.canceled || !picked.filePath) return { path: null };
+    fs.writeFileSync(picked.filePath, res.bytes);
+    return { path: picked.filePath };
   });
 
   register(ipcMain, 'window:minimize', () => {
@@ -474,7 +494,14 @@ export const registerIpcHandlers = (
       throw new Error('Refusing to open path outside the Billme data folder');
     }
 
-    const result = await shell.openPath(resolved);
+    let target = resolved;
+    if (resolved.endsWith(ENCRYPTED_FILE_SUFFIX)) {
+      const key = getSecurity().fileKey();
+      if (!key) throw new Error('Billme ist gesperrt.');
+      const plain = decryptBuffer(key, fs.readFileSync(resolved));
+      target = writeViewerCopy(path.basename(resolved).slice(0, -ENCRYPTED_FILE_SUFFIX.length), plain);
+    }
+    const result = await shell.openPath(target);
     if (result) throw new Error(result);
     return { ok: true };
   });
@@ -565,7 +592,6 @@ export const registerIpcHandlers = (
             kind: 'offer',
             id: offerId,
             suggestedName: `${offer.number || 'offer'}-${offer.client || offerId}`,
-            dataDir: getDataDir(),
           });
 
           return portalClient.publishOffer({
@@ -619,7 +645,6 @@ export const registerIpcHandlers = (
       kind: 'invoice',
       id: invoiceId,
       suggestedName: `${invoice.number || 'invoice'}-${invoice.client || invoiceId}`,
-      dataDir: getDataDir(),
     });
 
     return portalClient.publishInvoice({
@@ -715,6 +740,9 @@ export const registerIpcHandlers = (
   register(ipcMain, 'db:restore', ({ path: restorePath }) => {
     // Re-check the lock before closing the DB (throws while the folder moves).
     requireDb();
+    if (getSecurity().dbKey()) {
+      throw new Error('Bei verschlüsseltem Datenordner bitte „Aus Backup wiederherstellen“ verwenden.');
+    }
     const dataDir = getDataDir();
     const resolved = path.resolve(restorePath);
     const allowedExt = /\.(sqlite|db)$/i.test(resolved);
@@ -786,16 +814,11 @@ export const registerIpcHandlers = (
       };
     }
 
-    // Generate PDF
-    let pdfPath: string;
+    // Generate PDF (with ZUGFeRD for invoices); attached from memory, so an
+    // encrypted data folder never holds a plaintext copy.
+    let pdfBytes: Uint8Array;
     try {
-      const res = await exportPdf({
-        kind: documentType,
-        id: documentId,
-        suggestedName: `${document.number || documentType}-${document.client || documentId}`,
-        dataDir,
-      });
-      pdfPath = res.path;
+      pdfBytes = (await renderDocumentPdf(documentType, documentId)).bytes;
     } catch (e) {
       return {
         success: false,
@@ -818,7 +841,7 @@ export const registerIpcHandlers = (
       attachments: [
         {
           filename: `${document.number}.pdf`,
-          path: pdfPath,
+          content: pdfBytes,
         },
       ],
     };
@@ -989,11 +1012,21 @@ export const registerIpcHandlers = (
     return getStorage().relocate(picked, mode);
   });
 
-  register(ipcMain, 'storage:inspectBackup', ({ path: file }) => getStorage().inspectBackup(file));
+  register(ipcMain, 'storage:inspectBackup', ({ path: file, password }) => getStorage().inspectBackup(file, password));
 
-  register(ipcMain, 'storage:restoreBackup', async ({ backupPath, targetPath }) => {
-    return getStorage().restoreBackup(backupPath, targetPath);
+  register(ipcMain, 'storage:restoreBackup', async ({ backupPath, targetPath, backupPassword }) => {
+    return getStorage().restoreBackup(backupPath, targetPath, backupPassword);
   });
+
+  // --- Encryption ---
+
+  register(ipcMain, 'security:getStatus', () => getSecurity().getStatus());
+
+  register(ipcMain, 'security:unlock', ({ password, remember }) => getSecurity().unlock(password, remember));
+
+  register(ipcMain, 'security:enable', ({ password }) => getSecurity().enable(password));
+
+  register(ipcMain, 'security:changePassword', ({ current, next }) => getSecurity().changePassword(current, next));
 
   register(ipcMain, 'storage:openDataDir', async () => {
     await getStorage().openDataDir();

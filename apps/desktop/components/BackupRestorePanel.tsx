@@ -33,6 +33,9 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ status, 
   const [busy, setBusy] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Password of a backup encrypted with another (e.g. earlier) password.
+  const [backupPassword, setBackupPassword] = useState('');
+  const [needsPassword, setNeedsPassword] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,12 +50,15 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ status, 
     };
   }, [status.dataDir]);
 
-  const loadBackup = async (file: string) => {
+  const loadBackup = async (file: string, password?: string) => {
     setError(null);
     setBusy(true);
     try {
       setBackupPath(file);
-      setBackup(await ipc.storage.inspectBackup({ path: file }));
+      const summary = await ipc.storage.inspectBackup({ path: file, ...(password ? { password } : {}) });
+      setBackup(summary);
+      setNeedsPassword(summary.encrypted);
+      if (password && summary.encrypted) setError('Das Passwort passt nicht zu diesem Backup.');
     } catch (e) {
       setBackup(null);
       setError(String(e));
@@ -110,8 +116,10 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ status, 
       const res = await ipc.storage.restoreBackup({
         backupPath,
         ...(target ? { targetPath: target.targetDir } : {}),
+        ...(backupPassword ? { backupPassword } : {}),
       });
       if (!res.ok) {
+        if (res.needsPassword) setNeedsPassword(true);
         setError(res.error ?? 'Wiederherstellung fehlgeschlagen');
         return;
       }
@@ -158,6 +166,25 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ status, 
             <p className="mt-1 break-all font-mono text-sm text-foreground">{backupPath}</p>
           </div>
           {backup && <DatabaseSummary summary={backup} title="Inhalt des Backups" />}
+
+          {needsPassword && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="password"
+                value={backupPassword}
+                onChange={(e) => setBackupPassword(e.target.value)}
+                placeholder="Passwort dieses Backups"
+                className="flex-1 rounded-xl border border-gray-200 bg-white p-3 text-sm outline-none focus:ring-2 focus:ring-accent"
+              />
+              <Button
+                variant="secondary"
+                disabled={!backupPassword || busy}
+                onClick={() => backupPath && void loadBackup(backupPath, backupPassword)}
+              >
+                Entsperren
+              </Button>
+            </div>
+          )}
 
           {backup?.isBillme && (
             <>
@@ -216,6 +243,8 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ status, 
                 setBackup(null);
                 setTarget(null);
                 setError(null);
+                setBackupPassword('');
+                setNeedsPassword(false);
               }}
               disabled={busy}
             >

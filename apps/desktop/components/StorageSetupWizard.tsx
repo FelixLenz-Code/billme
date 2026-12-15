@@ -3,6 +3,7 @@ import { HardDrive, Lock, ShieldCheck } from 'lucide-react';
 import { Button } from '@billme/ui';
 import { StorageLocationChooser } from './StorageLocationChooser';
 import { BackupRestorePanel, type RestoreRequest } from './BackupRestorePanel';
+import { EncryptionPanel } from './EncryptionPanel';
 import { useKeepCurrentStorageMutation, type StorageStatus } from '../hooks/useStorage';
 
 interface StorageSetupWizardProps {
@@ -146,6 +147,16 @@ export const StorageSetupWizard: React.FC<StorageSetupWizardProps> = ({ status, 
                 </p>
               </div>
               <BackupRestorePanel status={status} request={restoreRequest} />
+            </section>
+
+            <section className="space-y-3 border-t border-black/8 pt-6">
+              <div>
+                <h3 className="text-base font-semibold text-foreground">Daten verschlüsseln (empfohlen)</h3>
+                <p className="mt-1 text-sm text-muted">
+                  Kann auch später unter Einstellungen → System → Verschlüsselung eingeschaltet werden.
+                </p>
+              </div>
+              <EncryptionPanel />
             </section>
           </div>
 
