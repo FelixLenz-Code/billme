@@ -224,6 +224,18 @@ export const SettingsView: React.FC = () => {
     }));
   };
 
+  const revenueAlerts = settings.revenueAlerts ?? {
+    enabled: true,
+    thresholds: [5000, 12000, 24000],
+    acknowledged: {},
+  };
+  const updateRevenueAlerts = (patch: Partial<typeof revenueAlerts>) => {
+    setSettings((prev) => ({
+      ...prev,
+      revenueAlerts: { ...revenueAlerts, ...(prev.revenueAlerts ?? {}), ...patch },
+    }));
+  };
+
   type BackupSettings = NonNullable<AppSettings['backup']>;
   const defaultBackup: BackupSettings = {
     enabled: false,
@@ -1440,6 +1452,46 @@ export const SettingsView: React.FC = () => {
                     <p className="text-xs text-gray-500 mt-1">Keine Umsatzsteuerberechnung gem. § 19 UStG.</p>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h4 className="font-bold text-sm">Umsatzgrenzen</h4>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Hinweis auf Dashboard und unter „Einnahmen“, sobald der Umsatz des laufenden Jahres (gestellte
+                    Rechnungen ohne Entwürfe und Stornos) eine Grenze erreicht.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 shrink-0 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={revenueAlerts.enabled}
+                    onChange={(e) => updateRevenueAlerts({ enabled: e.target.checked })}
+                    className="w-4 h-4 accent-black"
+                  />
+                  <span className="text-sm font-bold">Aktiv</span>
+                </label>
+              </div>
+              <div className={`grid grid-cols-3 gap-3 ${revenueAlerts.enabled ? '' : 'opacity-50 pointer-events-none'}`}>
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx}>
+                    <label className="block text-xs font-bold text-gray-500 mb-1">Grenze {idx + 1} (€)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={500}
+                      value={revenueAlerts.thresholds[idx] ?? ''}
+                      onChange={(e) => {
+                        const next = [...revenueAlerts.thresholds];
+                        next[idx] = Math.max(0, Number(e.target.value) || 0);
+                        updateRevenueAlerts({ thresholds: next });
+                      }}
+                      className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
+                    />
+                  </div>
+                ))}
               </div>
             </div>
 
