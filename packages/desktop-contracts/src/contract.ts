@@ -558,6 +558,12 @@ export const ipcRoutes = {
     args: z.object({ id: z.string().min(1), reason: z.string().trim().min(1) }),
     result: z.object({ cancellation: invoiceSchema, original: invoiceSchema }),
   },
+  // XRechnung 3.0 (CII) for an invoice, saved where the user chooses.
+  'einvoice:exportXRechnung': {
+    channel: 'einvoice:export-xrechnung',
+    args: z.object({ id: z.string().min(1) }),
+    result: z.object({ path: z.string().nullable() }),
+  },
   'invoices:delete': {
     channel: 'invoices:delete',
     args: deleteWithReasonSchema,

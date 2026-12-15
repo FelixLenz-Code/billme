@@ -132,6 +132,8 @@ export const clientSchema = z.object({
   customerNumber: z.string().optional(),
   company: z.string(),
   salutation: z.string().optional(),
+  // Leitweg-ID / buyer reference (BT-10) for XRechnung.
+  leitwegId: z.string().optional(),
   contactPerson: z.string(),
   contactFirstName: z.string().optional(),
   contactLastName: z.string().optional(),

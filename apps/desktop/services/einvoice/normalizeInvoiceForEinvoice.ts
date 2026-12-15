@@ -21,6 +21,12 @@ export type NormalizedEinvoice = {
   typeCode: '380' | '381';
   // BT-25/BT-26: invoice a credit note refers to.
   precedingInvoice?: { number: string; issueDate?: string };
+  // BG-14: service period (month from "Leistungszeitraum"); otherwise the
+  // issue date is stated as delivery date (BT-72).
+  billingPeriod?: { start: string; end: string };
+  deliveryDate: string;
+  // BG-17: bank account for SEPA credit transfer (from settings).
+  payment?: { iban: string; bic?: string; accountName?: string };
   issueDate: string; // YYYY-MM-DD
   dueDate: string; // YYYY-MM-DD
   currency: 'EUR';
@@ -194,8 +200,28 @@ export const normalizeInvoiceForEinvoice = (
   );
   const grandTotal = round2(lineNetTotal + taxTotal);
 
+  const billingPeriod = (() => {
+    const m = /^(\d{4})-(\d{2})/.exec(invoice.servicePeriod ?? '');
+    if (!m) return undefined;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return { start: `${m[1]}-${m[2]}-01`, end: `${m[1]}-${m[2]}-${String(lastDay).padStart(2, '0')}` };
+  })();
+
   return {
     invoiceNumber: invoice.number.trim(),
+    billingPeriod,
+    deliveryDate: toIsoDate(invoice.date, 'date'),
+    payment: (() => {
+      const iban = (settings.finance.iban ?? '').replace(/\s+/g, '').toUpperCase();
+      if (!iban) return undefined;
+      return {
+        iban,
+        bic: settings.finance.bic?.trim() || undefined,
+        accountName: settings.company.name.trim() || undefined,
+      };
+    })(),
     typeCode: isCorrection ? '381' : '380',
     precedingInvoice:
       isCorrection && invoice.relatedInvoiceNumber

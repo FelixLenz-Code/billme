@@ -278,6 +278,8 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
       if (idx >= 0) invoices.splice(idx, 1);
       return { ok: true } as IpcResult<K>;
     }
+    case 'einvoice:exportXRechnung':
+      return { path: null } as IpcResult<K>;
     case 'invoices:cancel': {
       const { id } = args as IpcArgs<'invoices:cancel'>;
       const idx = invoices.findIndex((i) => i.id === id);
