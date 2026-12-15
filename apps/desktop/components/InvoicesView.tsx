@@ -6,7 +6,7 @@ import {
   Share2, Check,
   ChevronDown, ArrowUpRight,
   AlertTriangle, Mail, Gavel, CheckCircle, X,
-  Download, Printer, Send, Paperclip, MoreHorizontal, Calendar, User, RefreshCw, Link, ExternalLink, Trash2, LayoutTemplate, Edit3, Euro, ArrowRight, Ban, FileMinus
+  Download, Printer, Send, Paperclip, MoreHorizontal, Calendar, User, RefreshCw, Link, ExternalLink, Trash2, LayoutTemplate, Edit3, Euro, ArrowRight, Ban, FileMinus, FileCode
 } from 'lucide-react';
 import { Badge, Button } from '@billme/ui';
 import { Invoice, InvoiceStatus, AppSettings } from '../types';
@@ -1310,6 +1310,27 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                             >
                               <Share2 size={14} /> Zahlungslink kopieren
                             </button>
+                            {documentType === 'invoice' && selectedDocument.status !== 'draft' && (
+                              <button
+                                onClick={() => {
+                                  setIsToolbarOverflowOpen(false);
+                                  void (async () => {
+                                    try {
+                                      const res = await ipc.einvoice.exportXRechnung({ id: selectedDocument.id });
+                                      if (!res.path) return;
+                                      setToastMessage(`XRechnung gespeichert: ${res.path}`);
+                                    } catch (e) {
+                                      setToastMessage(String(e).replace(/^Error:\s*/, ''));
+                                    }
+                                    setShowShareToast(true);
+                                    setTimeout(() => setShowShareToast(false), 6000);
+                                  })();
+                                }}
+                                className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-xl flex items-center gap-2 transition-colors"
+                              >
+                                <FileCode size={14} /> XRechnung exportieren
+                              </button>
+                            )}
                             {canCorrect(selectedDocument) && (
                               <>
                                 <div className="my-1 border-t border-gray-100" />

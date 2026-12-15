@@ -17,6 +17,7 @@ type ClientRow = {
   customer_number: string | null;
   company: string;
   salutation: string | null;
+  leitweg_id: string | null;
   contact_person: string;
   contact_first_name: string | null;
   contact_last_name: string | null;
@@ -169,6 +170,7 @@ export const listClients = (db: Database.Database): Client[] => {
       customerNumber: c.customer_number ?? undefined,
       company: c.company,
       salutation: c.salutation ?? undefined,
+      leitwegId: c.leitweg_id ?? undefined,
       contactPerson: c.contact_person,
       contactFirstName: c.contact_first_name ?? undefined,
       contactLastName: c.contact_last_name ?? undefined,
@@ -235,9 +237,9 @@ export const upsertClient = (db: Database.Database, client: Client): Client => {
       db.prepare(
         `
           INSERT INTO clients (
-            id, customer_number, company, salutation, contact_person, contact_first_name, contact_last_name, email, phone, address, status, avatar, tags_json, notes
+            id, customer_number, company, salutation, leitweg_id, contact_person, contact_first_name, contact_last_name, email, phone, address, status, avatar, tags_json, notes
           ) VALUES (
-            @id, @customerNumber, @company, @salutation, @contactPerson, @contactFirstName, @contactLastName, @email, @phone, @address, @status, @avatar, @tagsJson, @notes
+            @id, @customerNumber, @company, @salutation, @leitwegId, @contactPerson, @contactFirstName, @contactLastName, @email, @phone, @address, @status, @avatar, @tagsJson, @notes
           )
         `,
       ).run({
@@ -245,6 +247,7 @@ export const upsertClient = (db: Database.Database, client: Client): Client => {
         customerNumber,
         company: client.company,
         salutation: client.salutation ?? null,
+        leitwegId: client.leitwegId?.trim() || null,
         contactPerson: client.contactPerson,
         contactFirstName: client.contactFirstName ?? null,
         contactLastName: client.contactLastName ?? null,
@@ -263,6 +266,7 @@ export const upsertClient = (db: Database.Database, client: Client): Client => {
             customer_number=@customerNumber,
             company=@company,
             salutation=@salutation,
+            leitweg_id=@leitwegId,
             contact_person=@contactPerson,
             contact_first_name=@contactFirstName,
             contact_last_name=@contactLastName,
@@ -280,6 +284,7 @@ export const upsertClient = (db: Database.Database, client: Client): Client => {
         customerNumber,
         company: client.company,
         salutation: client.salutation ?? null,
+        leitwegId: client.leitwegId?.trim() || null,
         contactPerson: client.contactPerson,
         contactFirstName: client.contactFirstName ?? null,
         contactLastName: client.contactLastName ?? null,

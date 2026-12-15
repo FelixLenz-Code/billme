@@ -43,9 +43,10 @@ export const buildZugferdXml = (doc: NormalizedEinvoice): string => {
     )
     .join('\n');
 
+  // CII order: CalculatedAmount, TypeCode, ExemptionReason, BasisAmount, …
   const exemptionXml = doc.lines[0]?.taxExemptionReason
     ? `
-          <ram:ExemptionReason>${xmlEscape(doc.lines[0].taxExemptionReason)}</ram:ExemptionReason>`
+        <ram:ExemptionReason>${xmlEscape(doc.lines[0].taxExemptionReason)}</ram:ExemptionReason>`
     : '';
 
   const precedingXml = doc.precedingInvoice
@@ -83,7 +84,14 @@ export const buildZugferdXml = (doc: NormalizedEinvoice): string => {
   <rsm:SupplyChainTradeTransaction>
 ${linesXml}
     <ram:ApplicableHeaderTradeAgreement>
-      <ram:SellerTradeParty>
+      <ram:SellerTradeParty>${
+        // BR-CO-26: without VAT ID the seller needs another identifier; the
+        // tax number (Steuernummer) is stated as seller identifier (BT-29).
+        !doc.seller.vatId && doc.seller.taxId
+          ? `
+        <ram:ID>${xmlEscape(doc.seller.taxId)}</ram:ID>`
+          : ''
+      }
         <ram:Name>${xmlEscape(doc.seller.name)}</ram:Name>
         <ram:PostalTradeAddress>
           <ram:PostcodeCode>${xmlEscape(doc.seller.postalCode)}</ram:PostcodeCode>
@@ -104,20 +112,64 @@ ${linesXml}
         </ram:PostalTradeAddress>
       </ram:BuyerTradeParty>
     </ram:ApplicableHeaderTradeAgreement>
-    <ram:ApplicableHeaderTradeDelivery/>
+    <ram:ApplicableHeaderTradeDelivery>${
+      doc.billingPeriod
+        ? ''
+        : `
+      <ram:ActualDeliverySupplyChainEvent>
+        <ram:OccurrenceDateTime>
+          <udt:DateTimeString format="102">${doc.deliveryDate.replaceAll('-', '')}</udt:DateTimeString>
+        </ram:OccurrenceDateTime>
+      </ram:ActualDeliverySupplyChainEvent>`
+    }
+    </ram:ApplicableHeaderTradeDelivery>
     <ram:ApplicableHeaderTradeSettlement>
       <ram:InvoiceCurrencyCode>${doc.currency}</ram:InvoiceCurrencyCode>
-      <ram:SpecifiedTradeSettlementPaymentMeans>
+      <ram:SpecifiedTradeSettlementPaymentMeans>${
+        // 58 = SEPA credit transfer requires the IBAN (BR-CO-27); without a
+        // configured IBAN the means is "not defined" (1).
+        doc.payment
+          ? `
         <ram:TypeCode>58</ram:TypeCode>
+        <ram:PayeePartyCreditorFinancialAccount>
+          <ram:IBANID>${xmlEscape(doc.payment.iban)}</ram:IBANID>${
+            doc.payment.accountName
+              ? `
+          <ram:AccountName>${xmlEscape(doc.payment.accountName)}</ram:AccountName>`
+              : ''
+          }
+        </ram:PayeePartyCreditorFinancialAccount>${
+          doc.payment.bic
+            ? `
+        <ram:PayeeSpecifiedCreditorFinancialInstitution>
+          <ram:BICID>${xmlEscape(doc.payment.bic)}</ram:BICID>
+        </ram:PayeeSpecifiedCreditorFinancialInstitution>`
+            : ''
+        }`
+          : `
+        <ram:TypeCode>1</ram:TypeCode>`
+      }
       </ram:SpecifiedTradeSettlementPaymentMeans>
       <ram:ApplicableTradeTax>
         <ram:CalculatedAmount>${formatAmount(doc.totals.taxTotal)}</ram:CalculatedAmount>
-        <ram:TypeCode>VAT</ram:TypeCode>
+        <ram:TypeCode>VAT</ram:TypeCode>${exemptionXml}
         <ram:BasisAmount>${formatAmount(doc.totals.lineNetTotal)}</ram:BasisAmount>
         <ram:CategoryCode>${doc.lines[0]?.taxCategoryCode ?? 'S'}</ram:CategoryCode>
-        <ram:RateApplicablePercent>${formatAmount(doc.lines[0]?.taxRate ?? 0)}</ram:RateApplicablePercent>${exemptionXml}
+        <ram:RateApplicablePercent>${formatAmount(doc.lines[0]?.taxRate ?? 0)}</ram:RateApplicablePercent>
       </ram:ApplicableTradeTax>
-      <ram:SpecifiedTradePaymentTerms>
+${
+        doc.billingPeriod
+          ? `      <ram:BillingSpecifiedPeriod>
+        <ram:StartDateTime>
+          <udt:DateTimeString format="102">${doc.billingPeriod.start.replaceAll('-', '')}</udt:DateTimeString>
+        </ram:StartDateTime>
+        <ram:EndDateTime>
+          <udt:DateTimeString format="102">${doc.billingPeriod.end.replaceAll('-', '')}</udt:DateTimeString>
+        </ram:EndDateTime>
+      </ram:BillingSpecifiedPeriod>
+`
+          : ''
+      }      <ram:SpecifiedTradePaymentTerms>
         <ram:DueDateDateTime>
           <udt:DateTimeString format="102">${doc.dueDate.replaceAll('-', '')}</udt:DateTimeString>
         </ram:DueDateDateTime>
