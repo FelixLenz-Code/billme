@@ -293,11 +293,12 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
       if (!selectedDocument) return;
       void (async () => {
         try {
-          setToastMessage('PDF wird erstellt...');
+          // Plaintext copy at a chosen location (e.g. to attach to an e-mail).
+          const res = await ipc.pdf.saveAs({ kind: documentType, id: selectedDocument.id });
+          if (!res.path) return;
+          setToastMessage(`PDF gespeichert: ${res.path}`);
+          setPdfLastPath(null);
           setShowShareToast(true);
-          const res = await ipc.pdf.export({ kind: documentType, id: selectedDocument.id });
-          setToastMessage(`PDF gespeichert`);
-          setPdfLastPath(res.path);
           setTimeout(() => setShowShareToast(false), 5000);
         } catch (e) {
           setToastMessage(`PDF Fehler: ${String(e)}`);
@@ -1198,7 +1199,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                       <button
                         onClick={handleDownloadPdf}
                         className="h-10 px-4 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-full font-bold text-xs transition-colors flex items-center gap-2"
-                        title="PDF herunterladen"
+                        title="PDF speichern unter …"
                       >
                         <Download size={14} /> PDF
                       </button>
@@ -1290,8 +1291,8 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
                                   try {
                                     setToastMessage('PDF wird erstellt...');
                                     setShowShareToast(true);
-                                    const res = await ipc.pdf.export({ kind: documentType, id: selectedDocument.id });
-                                    await ipc.shell.openPath({ path: res.path });
+                                    // Temporary decrypted viewer copy (removed when Billme quits).
+                                    await ipc.pdf.open({ kind: documentType, id: selectedDocument.id });
                                     setToastMessage('PDF geöffnet');
                                     setTimeout(() => setShowShareToast(false), 2500);
                                   } catch (e) {

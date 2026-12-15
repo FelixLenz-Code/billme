@@ -39,9 +39,13 @@ import { PRODUCT_PROFILE } from '../productProfile';
 import {
   createStorageController,
   finishPendingCleanup,
+  relaunchApp,
   resolveDataDirAtStartup,
   type StorageController,
 } from './storageController';
+import { createSecurityController, type SecurityController } from './securityController';
+import { cleanupViewerCopies } from './exportStore';
+import Database from 'better-sqlite3';
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 // Never treat a packaged build (e.g. the AppImage) as dev, even if stray
@@ -58,6 +62,9 @@ let configDir: string | null = null;
 // User-selectable data folder: database, backups, exports, logs.
 let dataDir: string | null = null;
 let storageController: StorageController | null = null;
+let securityController: SecurityController | null = null;
+// false until the database is open (stays false while an encrypted folder is locked).
+let dbReady = false;
 // Set while the data folder is being moved: no new database access.
 let storageLocked = false;
 let portalSyncStop: (() => void) | null = null;
@@ -172,7 +179,8 @@ const createWindow = async () => {
 const requireDb = () => {
   if (storageLocked) throw new Error('Der Datenordner wird gerade verschoben. Billme startet gleich neu.');
   if (!dataDir) throw new Error('dataDir not initialized');
-  return initDb(dataDir, { dbFileName: PRODUCT_PROFILE.dbFileName });
+  if (!dbReady) throw new Error('Billme ist gesperrt. Bitte zuerst das Passwort eingeben.');
+  return initDb(dataDir, { dbFileName: PRODUCT_PROFILE.dbFileName, key: securityController?.dbKey() ?? null });
 };
 
 // Background jobs that touch the database. Stopped while the data folder moves.
@@ -236,6 +244,10 @@ registerIpcHandlers(ipcMain, {
     if (!storageController) throw new Error('Storage not initialized');
     return storageController;
   },
+  getSecurity: () => {
+    if (!securityController) throw new Error('Security not initialized');
+    return securityController;
+  },
   getMainWindow: () => mainWindow,
 });
 
@@ -290,9 +302,6 @@ app.whenReady().then(async () => {
   logger.setLogDir(path.join(dataDir, 'logs'));
   logger.info('Storage', 'Using data folder', { dataDir });
 
-  const db = initDb(dataDir, { dbFileName: PRODUCT_PROFILE.dbFileName });
-  finishPendingCleanup({ configDir, dataDir, dbFileName: PRODUCT_PROFILE.dbFileName });
-
   const storageConfigDir = configDir;
   storageController = createStorageController({
     configDir: storageConfigDir,
@@ -304,6 +313,7 @@ app.whenReady().then(async () => {
     forceConfigured: !app.isPackaged && Boolean(process.env.BILLME_E2E || process.env.BILLME_E2E_USER_DATA_DIR),
     getDb,
     closeDb,
+    getDbKey: () => securityController?.dbKey() ?? null,
     lock: () => {
       storageLocked = true;
       stopBackgroundJobs();
@@ -314,116 +324,175 @@ app.whenReady().then(async () => {
     },
   });
 
-  if (isDev) {
-    // Dev convenience: seed initial data if DB is empty.
-    const invoiceCountRow = db.prepare('SELECT COUNT(*) as c FROM invoices').get() as { c: number };
-    if (invoiceCountRow.c === 0) {
-      for (const inv of MOCK_INVOICES) {
+  // Prepares a freshly opened database (dev seeding, default templates).
+  const prepareDatabase = (db: ReturnType<typeof initDb>) => {
+    if (isDev) {
+      // Dev convenience: seed initial data if DB is empty.
+      const invoiceCountRow = db.prepare('SELECT COUNT(*) as c FROM invoices').get() as { c: number };
+      if (invoiceCountRow.c === 0) {
+        for (const inv of MOCK_INVOICES) {
+          try {
+            upsertInvoice(db, inv, 'seed');
+          } catch (error) {
+            logger.debug('Seed', 'Failed to seed invoice', { invoiceId: inv.id, error: String(error) });
+          }
+        }
+      }
+
+      const clientCountRow = db.prepare('SELECT COUNT(*) as c FROM clients').get() as { c: number };
+      if (clientCountRow.c === 0) {
+        for (const c of MOCK_CLIENTS) {
+          try {
+            upsertClient(db, c);
+          } catch (error) {
+            logger.debug('Seed', 'Failed to seed client', { clientId: c.id, error: String(error) });
+          }
+        }
+      }
+
+      const articleCountRow = db.prepare('SELECT COUNT(*) as c FROM articles').get() as { c: number };
+      if (articleCountRow.c === 0) {
+        for (const a of MOCK_ARTICLES) {
+          try {
+            upsertArticle(db, a);
+          } catch (error) {
+            logger.debug('Seed', 'Failed to seed article', { articleId: a.id, error: String(error) });
+          }
+        }
+      }
+
+
+      const recurringCountRow = db.prepare('SELECT COUNT(*) as c FROM recurring_profiles').get() as {
+        c: number;
+      };
+      if (recurringCountRow.c === 0) {
+        for (const p of MOCK_RECURRING_PROFILES) {
+          try {
+            upsertRecurringProfile(db, p);
+          } catch (error) {
+            logger.debug('Seed', 'Failed to seed recurring profile', { profileId: p.id, error: String(error) });
+          }
+        }
+      }
+
+      const settingsRow = db.prepare('SELECT 1 FROM settings WHERE id = 1').get() as { 1: 1 } | undefined;
+      if (!settingsRow) {
         try {
-          upsertInvoice(db, inv, 'seed');
+          setSettings(db, MOCK_SETTINGS);
         } catch (error) {
-          logger.debug('Seed', 'Failed to seed invoice', { invoiceId: inv.id, error: String(error) });
+          logger.debug('Seed', 'Failed to seed settings', { error: String(error) });
         }
       }
     }
 
-    const clientCountRow = db.prepare('SELECT COUNT(*) as c FROM clients').get() as { c: number };
-    if (clientCountRow.c === 0) {
-      for (const c of MOCK_CLIENTS) {
-        try {
-          upsertClient(db, c);
-        } catch (error) {
-          logger.debug('Seed', 'Failed to seed client', { clientId: c.id, error: String(error) });
-        }
-      }
-    }
-
-    const articleCountRow = db.prepare('SELECT COUNT(*) as c FROM articles').get() as { c: number };
-    if (articleCountRow.c === 0) {
-      for (const a of MOCK_ARTICLES) {
-        try {
-          upsertArticle(db, a);
-        } catch (error) {
-          logger.debug('Seed', 'Failed to seed article', { articleId: a.id, error: String(error) });
-        }
-      }
-    }
-
-
-    const recurringCountRow = db.prepare('SELECT COUNT(*) as c FROM recurring_profiles').get() as {
-      c: number;
-    };
-    if (recurringCountRow.c === 0) {
-      for (const p of MOCK_RECURRING_PROFILES) {
-        try {
-          upsertRecurringProfile(db, p);
-        } catch (error) {
-          logger.debug('Seed', 'Failed to seed recurring profile', { profileId: p.id, error: String(error) });
-        }
-      }
-    }
-
-    const settingsRow = db.prepare('SELECT 1 FROM settings WHERE id = 1').get() as { 1: 1 } | undefined;
-    if (!settingsRow) {
+    const templateCountRow = db.prepare('SELECT COUNT(*) as c FROM templates').get() as { c: number };
+    if (templateCountRow.c === 0) {
       try {
-        setSettings(db, MOCK_SETTINGS);
+        const invoiceTemplate = upsertTemplate(db, {
+          id: 'default-invoice',
+          kind: 'invoice',
+          name: 'Standard Rechnung',
+          elements: INITIAL_INVOICE_TEMPLATE as unknown as InvoiceElement[],
+        });
+        const offerTemplate = upsertTemplate(db, {
+          id: 'default-offer',
+          kind: 'offer',
+          name: 'Standard Angebot',
+          elements: INITIAL_OFFER_TEMPLATE as unknown as InvoiceElement[],
+        });
+        setActiveTemplateId(db, 'invoice', invoiceTemplate.id);
+        setActiveTemplateId(db, 'offer', offerTemplate.id);
       } catch (error) {
-        logger.debug('Seed', 'Failed to seed settings', { error: String(error) });
+        logger.debug('Seed', 'Failed to seed templates', { error: String(error) });
       }
     }
-  }
+  };
 
-  const templateCountRow = db.prepare('SELECT COUNT(*) as c FROM templates').get() as { c: number };
-  if (templateCountRow.c === 0) {
+  // Background jobs and the offsite catch-up need an open database.
+  const startServices = (db: ReturnType<typeof initDb>) => {
+    startBackgroundJobs();
+
+    // Offsite backup catch-up: retry an upload that was left pending in a previous session.
     try {
-      const invoiceTemplate = upsertTemplate(db, {
-        id: 'default-invoice',
-        kind: 'invoice',
-        name: 'Standard Rechnung',
-        elements: INITIAL_INVOICE_TEMPLATE as unknown as InvoiceElement[],
-      });
-      const offerTemplate = upsertTemplate(db, {
-        id: 'default-offer',
-        kind: 'offer',
-        name: 'Standard Angebot',
-        elements: INITIAL_OFFER_TEMPLATE as unknown as InvoiceElement[],
-      });
-      setActiveTemplateId(db, 'invoice', invoiceTemplate.id);
-      setActiveTemplateId(db, 'offer', offerTemplate.id);
-    } catch (error) {
-      logger.debug('Seed', 'Failed to seed templates', { error: String(error) });
+      const backup = getSettings(db)?.backup;
+      if (backup?.enabled && backup.target !== 'local' && backup.pendingOffsiteFile) {
+        let pending = backup.pendingOffsiteFile;
+        // The data folder may have moved since: look for the file in the current backups folder.
+        if (!fs.existsSync(pending)) {
+          const relocated = path.join(dataDir!, 'backups', path.basename(pending));
+          if (fs.existsSync(relocated)) pending = relocated;
+        }
+        void (async () => {
+          try {
+            const webdavPassword =
+              backup.target === 'webdav' ? (await secrets.get('backup.webdavPassword')) ?? '' : '';
+            const result = await retryOffsite(pending, backup, { webdavPassword });
+            setBackupStatus(db, result.status, result.pendingOffsiteFile);
+            logger.info('Backup', 'Offsite catch-up attempted', { offsite: result.status.offsite });
+          } catch (e) {
+            logger.warn('Backup', 'Offsite catch-up failed', { error: String(e) });
+          }
+        })();
+      }
+    } catch (e) {
+      logger.warn('Startup', 'Backup catch-up check failed', { error: String(e) });
     }
-  }
+  };
+
+  const openDatabase = () => {
+    const opened = initDb(dataDir!, {
+      dbFileName: PRODUCT_PROFILE.dbFileName,
+      key: securityController?.dbKey() ?? null,
+    });
+    dbReady = true;
+    finishPendingCleanup({ configDir: configDir!, dataDir: dataDir!, dbFileName: PRODUCT_PROFILE.dbFileName });
+    prepareDatabase(opened);
+    securityController?.sweepPlaintext();
+    return opened;
+  };
+
+  securityController = createSecurityController({
+    getDataDir: () => dataDir!,
+    dbFileName: PRODUCT_PROFILE.dbFileName,
+    Database,
+    getDb,
+    isDbOpen: () => dbReady,
+    closeDb,
+    lock: () => {
+      storageLocked = true;
+      stopBackgroundJobs();
+    },
+    release: () => {
+      storageLocked = false;
+      startBackgroundJobs();
+    },
+    onUnlocked: () => {
+      const opened = openDatabase();
+      startServices(opened);
+      logger.info('Security', 'Unlocked');
+      mainWindow?.webContents.reload();
+    },
+    restart: () => {
+      setTimeout(() => {
+        try {
+          closeDb();
+        } catch {
+          // ignore
+        }
+        relaunchApp();
+      }, 400);
+    },
+  });
+
+  // Encrypted folder: unlock with the password from the keyring. Otherwise
+  // the window opens locked and asks for the password.
+  const unlocked = await securityController.tryAutoUnlock();
+  const db = unlocked ? openDatabase() : null;
+  if (!unlocked) logger.info('Security', 'Data folder is locked');
 
   await createWindow();
 
-  startBackgroundJobs();
-
-  // Offsite backup catch-up: retry an upload that was left pending in a previous session.
-  try {
-    const backup = getSettings(db)?.backup;
-    if (backup?.enabled && backup.target !== 'local' && backup.pendingOffsiteFile) {
-      let pending = backup.pendingOffsiteFile;
-      // The data folder may have moved since: look for the file in the current backups folder.
-      if (!fs.existsSync(pending)) {
-        const relocated = path.join(dataDir, 'backups', path.basename(pending));
-        if (fs.existsSync(relocated)) pending = relocated;
-      }
-      void (async () => {
-        try {
-          const webdavPassword =
-            backup.target === 'webdav' ? (await secrets.get('backup.webdavPassword')) ?? '' : '';
-          const result = await retryOffsite(pending, backup, { webdavPassword });
-          setBackupStatus(db, result.status, result.pendingOffsiteFile);
-          logger.info('Backup', 'Offsite catch-up attempted', { offsite: result.status.offsite });
-        } catch (e) {
-          logger.warn('Backup', 'Offsite catch-up failed', { error: String(e) });
-        }
-      })();
-    }
-  } catch (e) {
-    logger.warn('Startup', 'Backup catch-up check failed', { error: String(e) });
-  }
+  if (db) startServices(db);
 
   // Auto-updater (only in packaged builds)
   if (!isDev) {
@@ -464,6 +533,8 @@ let backupOnExitDone = false;
 
 app.on('before-quit', (event) => {
   stopBackgroundJobs();
+  // Decrypted viewer copies must not outlive the app.
+  cleanupViewerCopies();
 
   // Backup-on-exit. Runs once: prevent the quit, perform the backup (offsite upload
   // is time-bounded inside runBackup), then quit for real on the second pass.

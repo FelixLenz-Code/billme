@@ -5,6 +5,14 @@ import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { backupSqlite } from '../db/backup';
+import {
+  applyDatabaseKey,
+  canOpenDatabase,
+  encryptDatabaseFile,
+  isPlainSqliteFile,
+  looksLikeEncryptedDatabase,
+  rekeyDatabaseFile,
+} from './dataCrypto';
 import { logger } from '../utils/logger';
 import {
   checkDataDirAvailability,
@@ -13,8 +21,10 @@ import {
   ensureMarker,
   inspectTarget,
   isSqliteFile,
+  readMarker,
   readStorageConfig,
   restoreDatabaseFile,
+  writeMarker,
   samePath,
   writeStorageConfig,
   type InspectResult,
@@ -171,10 +181,17 @@ export const finishPendingCleanup = (opts: {
   }
 };
 
+// Opens a database file read-only, with `key` if the file is encrypted.
+const openReadonly = (file: string, key: string | null): Database.Database => {
+  const db = new Database(file, { readonly: true, fileMustExist: true });
+  if (key && !isPlainSqliteFile(file)) applyDatabaseKey(db, key);
+  return db;
+};
+
 // Compares an open source database with a copied file: integrity check and the
 // row count of every table must match.
-const verifyCopiedDb = (source: Database.Database, copyPath: string): void => {
-  const copy = new Database(copyPath, { readonly: true, fileMustExist: true });
+const verifyCopiedDb = (source: Database.Database, copyPath: string, key: string | null): void => {
+  const copy = openReadonly(copyPath, key);
   try {
     const integrity = copy.pragma('integrity_check', { simple: true });
     if (integrity !== 'ok') throw new Error(`Integritätsprüfung fehlgeschlagen: ${String(integrity)}`);
@@ -202,12 +219,14 @@ export interface DatabaseSummary {
   invoices: number;
   offers: number;
   lastActivity: string | null;
+  // Encrypted and not readable with the given/current password.
+  encrypted: boolean;
   error?: string;
 }
 
 // Read-only look into a database file: is it Billme, and what does it hold?
 // Never throws; problems are reported in `error`.
-export const summarizeDatabase = (file: string): DatabaseSummary => {
+export const summarizeDatabase = (file: string, key: string | null = null): DatabaseSummary => {
   const summary: DatabaseSummary = {
     path: file,
     sizeBytes: 0,
@@ -218,6 +237,7 @@ export const summarizeDatabase = (file: string): DatabaseSummary => {
     invoices: 0,
     offers: 0,
     lastActivity: null,
+    encrypted: false,
   };
   try {
     const stat = fs.statSync(file);
@@ -226,11 +246,19 @@ export const summarizeDatabase = (file: string): DatabaseSummary => {
   } catch (error) {
     return { ...summary, error: `Datei nicht lesbar: ${errMsg(error)}` };
   }
-  if (!isSqliteFile(file)) return { ...summary, error: 'Keine SQLite-Datenbank.' };
+  const plain = isSqliteFile(file);
+  if (!plain && !looksLikeEncryptedDatabase(file)) return { ...summary, error: 'Keine SQLite-Datenbank.' };
+  if (!plain && !(key && canOpenDatabase(Database, file, key))) {
+    return {
+      ...summary,
+      encrypted: true,
+      error: 'Verschlüsselt mit einem anderen Passwort – bitte das Passwort dieser Datenbank eingeben.',
+    };
+  }
 
   let db: Database.Database | null = null;
   try {
-    db = new Database(file, { readonly: true, fileMustExist: true });
+    db = openReadonly(file, key);
     const tables = new Set(
       (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
         (r) => r.name,
@@ -272,17 +300,36 @@ export const summarizeDatabase = (file: string): DatabaseSummary => {
   }
 };
 
-// Throws unless `file` is an intact Billme database.
-const verifyRestorableDb = (file: string): void => {
-  const copy = new Database(file, { readonly: true, fileMustExist: true });
+// Throws unless `file` is an intact Billme database (readable with `key`).
+const verifyRestorableDb = (file: string, key: string | null): void => {
+  const copy = openReadonly(file, key);
   try {
     const integrity = copy.pragma('integrity_check', { simple: true });
     if (integrity !== 'ok') throw new Error(`Integritätsprüfung fehlgeschlagen: ${String(integrity)}`);
   } finally {
     copy.close();
   }
-  const summary = summarizeDatabase(file);
+  const summary = summarizeDatabase(file, key);
   if (!summary.isBillme) throw new Error(summary.error ?? 'Die Datei ist keine Billme-Datenbank.');
+};
+
+class BackupPasswordRequiredError extends Error {}
+
+// Brings a restored copy to the current encryption state: plaintext backups
+// are encrypted with the current password, backups with another password are
+// re-keyed (needs `backupPassword`), and in an unencrypted folder encrypted
+// backups are decrypted.
+const prepareRestoredCopy = (copy: string, currentKey: string | null, backupPassword?: string): void => {
+  if (isPlainSqliteFile(copy)) {
+    if (currentKey) encryptDatabaseFile(Database, copy, currentKey);
+  } else if (!(currentKey && canOpenDatabase(Database, copy, currentKey))) {
+    if (!backupPassword) {
+      throw new BackupPasswordRequiredError('Das Backup ist mit einem anderen Passwort verschlüsselt.');
+    }
+    if (!canOpenDatabase(Database, copy, backupPassword)) throw new Error('Das Backup-Passwort ist falsch.');
+    rekeyDatabaseFile(Database, copy, backupPassword, currentKey);
+  }
+  verifyRestorableDb(copy, currentKey);
 };
 
 export type StorageInspectResult = InspectResult & { database?: DatabaseSummary };
@@ -292,8 +339,12 @@ export interface StorageController {
   inspect(picked: string): StorageInspectResult;
   keepCurrent(): void;
   relocate(picked: string, mode: 'move' | 'useExisting'): Promise<{ ok: boolean; restarting: boolean; error?: string }>;
-  inspectBackup(file: string): DatabaseSummary;
-  restoreBackup(backupPath: string, targetPath?: string): Promise<{ ok: boolean; restarting: boolean; error?: string }>;
+  inspectBackup(file: string, password?: string): DatabaseSummary;
+  restoreBackup(
+    backupPath: string,
+    targetPath?: string,
+    backupPassword?: string,
+  ): Promise<{ ok: boolean; restarting: boolean; error?: string; needsPassword?: boolean }>;
   openDataDir(): Promise<void>;
 }
 
@@ -305,6 +356,8 @@ export const createStorageController = (deps: {
   forceConfigured: boolean;
   getDb: () => Database.Database;
   closeDb: () => void;
+  // Password of the encrypted data folder (null = unencrypted).
+  getDbKey: () => string | null;
   // Block new DB access and stop background jobs; `release` undoes it.
   lock: () => void;
   release: () => void;
@@ -326,7 +379,7 @@ export const createStorageController = (deps: {
   const inspect = (picked: string): StorageInspectResult => {
     const result = inspectTarget(picked, { currentDir: deps.getDataDir(), dbFileName: deps.dbFileName });
     if (!result.hasDatabase) return result;
-    return { ...result, database: summarizeDatabase(path.join(result.targetDir, deps.dbFileName)) };
+    return { ...result, database: summarizeDatabase(path.join(result.targetDir, deps.dbFileName), deps.getDbKey()) };
   };
 
   const keepCurrent = () => {
@@ -395,7 +448,7 @@ export const createStorageController = (deps: {
           toDir,
           dbFileName: deps.dbFileName,
           snapshotDb: (dest) => backupSqlite(db, dest),
-          verifyDb: (copyPath) => verifyCopiedDb(db, copyPath),
+          verifyDb: (copyPath) => verifyCopiedDb(db, copyPath, deps.getDbKey()),
         });
         writeStorageConfig(deps.configDir, {
           version: 1,
@@ -414,16 +467,30 @@ export const createStorageController = (deps: {
       return { ok: true, restarting: true };
     },
 
-    inspectBackup(file) {
-      return summarizeDatabase(path.resolve(file));
+    inspectBackup(file, password) {
+      return summarizeDatabase(path.resolve(file), password ?? deps.getDbKey());
     },
 
-    async restoreBackup(backupPath, targetPath) {
+    async restoreBackup(backupPath, targetPath, backupPassword) {
       const backupFile = path.resolve(backupPath);
-      const backupSummary = summarizeDatabase(backupFile);
+      const currentKey = deps.getDbKey();
+      const backupSummary = summarizeDatabase(backupFile, backupPassword ?? currentKey);
+      if (backupSummary.encrypted) {
+        return {
+          ok: false,
+          restarting: false,
+          needsPassword: true,
+          error: backupPassword ? 'Das Backup-Passwort ist falsch.' : backupSummary.error,
+        };
+      }
       if (!backupSummary.isBillme) {
         return { ok: false, restarting: false, error: backupSummary.error ?? 'Keine Billme-Datenbank.' };
       }
+      const prepareCopy = (copy: string) => prepareRestoredCopy(copy, currentKey, backupPassword);
+      const passwordResult = (error: unknown) =>
+        error instanceof BackupPasswordRequiredError
+          ? { ok: false, restarting: false, needsPassword: true, error: error.message }
+          : { ok: false, restarting: false, error: errMsg(error) };
 
       const currentDir = deps.getDataDir();
       let targetDir = currentDir;
@@ -450,14 +517,14 @@ export const createStorageController = (deps: {
             backupPath: backupFile,
             targetDir,
             dbFileName: deps.dbFileName,
-            verifyDb: verifyRestorableDb,
+            verifyDb: prepareCopy,
             safetyCopyDir: path.join(targetDir, 'backups'),
           });
-          logger.info('Storage', 'Backup restored into current data folder', { backupFile, safetyCopy });
+          logger.info('Storage', 'Backup restored into current data folder', { safetyCopy: Boolean(safetyCopy) });
         } catch (error) {
           deps.release();
-          logger.warn('Storage', 'Restore failed', { backupFile, error: errMsg(error) });
-          return { ok: false, restarting: false, error: errMsg(error) };
+          logger.warn('Storage', 'Restore failed', { error: errMsg(error) });
+          return passwordResult(error);
         }
       } else {
         // New, empty data folder: the current data stays untouched where it is.
@@ -466,12 +533,16 @@ export const createStorageController = (deps: {
             backupPath: backupFile,
             targetDir,
             dbFileName: deps.dbFileName,
-            verifyDb: verifyRestorableDb,
+            verifyDb: prepareCopy,
             safetyCopyDir: path.join(targetDir, 'backups'),
           });
+          // Same encryption as the current folder: copy its marker (folder id
+          // for the keyring entry, wrapped data key).
+          const currentMarker = readMarker(currentDir);
+          if (currentKey && currentMarker?.encryption) writeMarker(targetDir, currentMarker);
         } catch (error) {
-          logger.warn('Storage', 'Restore into new folder failed', { backupFile, targetDir, error: errMsg(error) });
-          return { ok: false, restarting: false, error: errMsg(error) };
+          logger.warn('Storage', 'Restore into new folder failed', { error: errMsg(error) });
+          return passwordResult(error);
         }
         logger.info('Storage', 'Backup restored into new data folder', { backupFile, targetDir });
       }
