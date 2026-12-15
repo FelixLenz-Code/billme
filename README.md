@@ -1,14 +1,13 @@
-# Billme
+# Billme (Fork für den Eigengebrauch)
 
 <img src="logos/FullLogo3.svg" alt="Billme Logo" width="320" />
 
-Eine lokal-first Rechnungs-Desktop-App (Electron + React + SQLite) sowie ein öffentlicher Offer-Portal-Dienst.
-Mit Liebe in Deutschland entwickelt.
+Lokale Desktop-App (Electron + React + SQLite, Linux-AppImage) für **Kundenverwaltung sowie Angebots- und Rechnungserstellung** – mit frei wählbarem, optional verschlüsseltem Datenordner, E-Rechnung (ZUGFeRD/XRechnung) und automatischen Updates aus diesem Repository.
 
 > ## ⚠️ Fork-Hinweis
 >
 > **Dies ist ein inoffizieller Fork von [bl4ckh4nd/billme](https://github.com/bl4ckh4nd/billme), gepflegt von [FelixLenz-Code](https://github.com/FelixLenz-Code) für den Eigengebrauch.**
-> Es ist nicht das offizielle Upstream-Repository. Die in diesem Fork vorgenommenen Änderungen sind unten unter [Fork-Änderungen](#fork-änderungen) aufgeführt.
+> Es ist nicht das offizielle Upstream-Repository. Die in diesem Fork vorgenommenen Änderungen sind unten unter [Änderungsverlauf des Forks](#änderungsverlauf-des-forks) aufgeführt.
 >
 > **Kein Konkurrenzprodukt.** Dieser Fork ist kein eigenes Produkt und kein Ersatz für Billme. Ich habe lediglich Fehlerbehebungen und Funktionen ergänzt, die ich für meine eigene Nutzung brauche. Der Fork wird nicht verkauft, nicht als (bezahlter) Dienst angeboten und nicht kommerziell vertrieben. Die hier veröffentlichten Releases dienen meiner eigenen Installation und den automatischen Updates.
 >
@@ -16,7 +15,108 @@ Mit Liebe in Deutschland entwickelt.
 > - Name und Logo „Billme“ gehören den Urhebern des Originalprojekts und werden hier nur verwendet, um die Herkunft der Software kenntlich zu machen. Es besteht keine Verbindung zu den Urhebern und keine Billigung durch sie.
 > - Wer Billme nutzen möchte, sollte das [offizielle Projekt](https://github.com/bl4ckh4nd/billme) verwenden. Fehlerbehebungen aus diesem Fork stelle ich dem Original gern zur Verfügung.
 
-## Fork-Änderungen
+## Funktionen
+
+- **Kunden** mit mehreren Kontakten/Adressen, Anrede, Leitweg-ID, Kennzahlen zu Umsatz und offenen Posten; Projekte je Kunde
+- **Angebote und Rechnungen** im visuellen Editor (Drag-and-drop-Blöcke, Ebenen, mehrere Vorlagen), Angebot → Rechnung mit einem Klick
+- **Stornorechnung und Gutschrift**: ausgestellte Rechnungen werden storniert statt gelöscht (GoBD); Gutschriften als vorausgefüllter Entwurf
+- **Zahlungen** direkt an der Rechnung erfassen (Teilzahlungen), **Mahnwesen** mit Stufen, **Abo-Rechnungen** mit Intervallplanung
+- **Einnahmen-Übersicht** mit Statistiken und **Umsatzgrenzen** (Standard 5.000 / 12.000 / 24.000 €, anpassbar) – Hinweis, sobald der Jahresumsatz eine Grenze erreicht
+- **E-Rechnung**: ZUGFeRD (EN 16931) im PDF, **XRechnung 3.0** als XML-Export; Kleinunternehmerregelung (§ 19 UStG) wird korrekt abgebildet
+- **E-Mail-Versand** (SMTP mit erzwungener Verschlüsselung oder Resend) mit Vorlagen und Platzhaltern; PDF inkl. ZUGFeRD im Anhang
+- **Angebotsportal** (optional, selbst gehostet): Angebote online annehmen/ablehnen lassen
+- **Datenordner frei wählbar** (z. B. externe Festplatte, verschlüsselte Partition) – mit Erkennung vorhandener Datenbanken und Umzug inkl. Prüfung
+- **Verschlüsselung** von Datenbank, Backups und PDFs mit Passwort (siehe unten)
+- **Backups**: manuell, automatisch beim Beenden, optional offsite (WebDAV/rclone); Wiederherstellung mit Inhaltsvorschau
+- **Automatische Updates** aus den Releases dieses Forks
+
+<img src="assets/screenshot_billme.png" alt="Billme Screenshot" width="900" />
+
+## Installation
+
+1. Unter [Releases](https://github.com/FelixLenz-Code/billme/releases) die neueste `Billme-X.Y.Z.AppImage` herunterladen.
+2. Ausführbar machen und starten:
+   ```bash
+   chmod +x Billme-*.AppImage
+   ./Billme-*.AppImage
+   ```
+   Auf Ubuntu/Kubuntu mit AppArmor-Einschränkung für User-Namespaces ist `--no-sandbox` nötig (AppImageLauncher-Menüeinträge setzen das automatisch).
+3. **Ersteinrichtung**: Der Assistent fragt nach dem Datenordner (oder stellt ein Backup wieder her), bietet die Verschlüsselung an und erfasst anschließend die Firmendaten.
+
+## Updates
+
+Die App prüft beim Start und alle 4 Stunden auf ein neues Release dieses Repositorys und bietet es in der Titelleiste bzw. unter *Einstellungen → System → Updates* an („Herunterladen“ → „Neu starten & installieren“). Wie Releases entstehen: [`docs/releasing.md`](docs/releasing.md).
+
+## Datenschutz & Verschlüsselung
+
+- **Alles liegt lokal** in einem Datenordner: Datenbank, PDFs (`exports/`), Backups (`backups/`), Logs. Der Ort steht in `~/.config/Billme/storage.json`; die Markierungsdatei `.billme-data.json` verhindert, dass Billme auf einem leeren Einhängepunkt (Platte nicht angesteckt, Partition gesperrt) still neu anfängt – stattdessen erscheint ein Dialog.
+- **Verschlüsselung** (Assistent oder *Einstellungen → System → Verschlüsselung*): Datenbank und Backups SQLCipher-4-kompatibel (AES-256), gespeicherte PDFs mit AES-256-GCM. Das Passwort liegt im System-Schlüsselbund; fehlt es (neuer Rechner, Wiederherstellung), fragt Billme beim Start danach.
+- **PDFs**: „PDF“ speichert eine unverschlüsselte Kopie an einem frei wählbaren Ort (z. B. zum Anhängen an eine Mail), „Drucken / PDF öffnen“ entschlüsselt vorübergehend in einen privaten Ordner im Arbeitsspeicher.
+- **Passwort ändern** jederzeit möglich; ältere Backups lassen sich mit ihrem damaligen Passwort wiederherstellen.
+- ⚠️ **Ohne Passwort sind verschlüsselte Daten und Backups nicht wiederherstellbar.** Passwort sicher notieren.
+- Zugangsdaten (SMTP, WebDAV, Portal) liegen im System-Schlüsselbund, nie im Datenordner; Logs enthalten keine vollständigen E-Mail-Adressen.
+
+## E-Rechnung
+
+- **ZUGFeRD**: Bei aktivierter Option (*Einstellungen → Rechtliches*) enthält jedes Rechnungs-PDF das EN-16931-XML – auch beim Versand per E-Mail.
+- **XRechnung 3.0**: Rechnung → *Weitere Aktionen* → *XRechnung exportieren*. Käuferreferenz ist die **Leitweg-ID** des Kunden (bei Behörden Pflicht), sonst die Kundennummer. Fehlende Pflichtangaben (z. B. IBAN, Telefon) werden konkret benannt.
+- Stornorechnungen und Gutschriften werden als Gutschrift (Typ 381) mit Verweis auf die Ausgangsrechnung ausgegeben.
+- Geprüft mit dem [Mustang-Validator](https://www.mustangproject.org/); die Prüfung ersetzt keine steuerliche Beratung.
+
+## GoBD
+
+Billme enthält technische Kontrollen, die GoBD-orientierte Abläufe unterstützen:
+
+- Append-only-Audit-Log auf DB-Ebene (Update/Delete durch SQL-Trigger blockiert)
+- Hash-verkettete Audit-Einträge mit eingebauter Integritätsprüfung
+- Audit-Export als CSV zur externen Prüfung/Dokumentation
+- Verpflichtende Begründungsabfragen in zentralen Änderungs-/Lösch-Flows
+- Ausgestellte Rechnungen werden nie gelöscht oder geändert, sondern storniert (Stornorechnung mit eigener Nummer und Bezug) bzw. per Gutschrift korrigiert
+
+Wichtig: GoBD-Konformität ist immer prozess- und einrichtungsabhängig (einschließlich organisatorischer Kontrollen und Verfahrensdokumentation). Billme erhebt keinen Anspruch auf eine offizielle GoBD-Zertifizierung durch Finanzbehörden.
+
+## Entwicklung
+
+### Workspace
+
+- `apps/desktop`: Electron-Desktop-App
+- `apps/offer-portal`: Angebotsportal (Hono, Node oder Cloudflare Workers; siehe `docs/offer-portal.md`)
+- `apps/demo`, `apps/landing-page`: Browser-Demo und Landingpage aus dem Originalprojekt
+- `packages/*`: gemeinsame Bausteine der Desktop-App (`desktop-*`, `ui`, `server-core` = Fachlogik wie Steuerberechnung, `accounting-shared`)
+
+### Voraussetzungen
+
+- Node.js 22+
+- `pnpm` 10+
+
+### Erste Schritte
+
+```bash
+pnpm install
+pnpm dev                 # Desktop-App im Entwicklungsmodus
+```
+
+### Gängige Befehle
+
+```bash
+pnpm dev                 # Desktop-App (Electron + Renderer)
+pnpm build               # Desktop-Bundles bauen
+pnpm dist                # AppImage lokal bauen
+pnpm -C apps/desktop test --run
+pnpm -C apps/desktop typecheck
+pnpm test:e2e:smoke      # Desktop-E2E (Playwright + Electron)
+pnpm test:e2e:full       # komplette E2E-Suite
+pnpm -C apps/offer-portal test
+pnpm docker:offer-portal # Angebotsportal als Docker-Container
+```
+
+## Dokumentation
+
+- [`docs/releasing.md`](docs/releasing.md) – Releases und Updates
+- [`docs/offer-portal.md`](docs/offer-portal.md) – Angebotsportal betreiben
+- [`docs/architecture.md`](docs/architecture.md) – Architektur
+
+## Änderungsverlauf des Forks
 
 Dieser Fork weicht vom Upstream durch die folgenden Korrekturen ab (Desktop-App / Linux-AppImage):
 
@@ -48,7 +148,7 @@ Dieser Fork weicht vom Upstream durch die folgenden Korrekturen ab (Desktop-App 
 - **XRechnung-Export und ZUGFeRD-Korrekturen.** Rechnungen lassen sich als XRechnung 3.0 (CII) exportieren (Leitweg-ID am Kunden, sonst Kundennummer). Dabei wurden drei Fehler im ZUGFeRD-Export behoben, wegen derer Kleinunternehmer-Rechnungen nicht EN-16931-konform waren (Schemaposition des Befreiungsgrunds, fehlende Verkäuferkennung ohne USt-IdNr., fehlende IBAN). Per E-Mail versendete Rechnungen enthalten jetzt ebenfalls das ZUGFeRD-XML. Geprüft mit dem Mustang-Validator.
 - **Verschlüsselter Datenordner.** Optional (Einrichtungsassistent oder Einstellungen → System → Verschlüsselung): Datenbank und Backups SQLCipher-4-kompatibel (better-sqlite3-multiple-ciphers, AES-256), gespeicherte PDFs mit AES-256-GCM über einen zufälligen Datenschlüssel, der mit dem Passwort verpackt in `.billme-data.json` liegt. Das Passwort liegt im System-Schlüsselbund; fehlt es (neuer Rechner, Wiederherstellung), fragt Billme beim Start danach. „PDF“ speichert eine unverschlüsselte Kopie an einem frei wählbaren Ort, „Drucken / PDF öffnen“ entschlüsselt vorübergehend nach `$XDG_RUNTIME_DIR`. Backups mit älterem Passwort lassen sich mit diesem Passwort wiederherstellen. Backups laufen dafür über `VACUUM INTO` statt `db.backup()`.
 
-### Härtung von Sicherheit & Wartung
+### Härtung von Sicherheit & Wartung (betraf teils den inzwischen entfernten Servermodus)
 
 Ein repo-weiter Security-Review führte zu folgender Härtung (Server-API, Offer-Portal, Desktop, Abhängigkeiten und Deployment). Ein `pnpm audit --prod` ging von **59 Hinweisen (12 hoch)** auf **1 (niedrig)** zurück; die Test-Suiten von Server-API und Offer-Portal bleiben grün, und der Desktop-Production-Build / das AppImage wurden unter Electron 39 erneut verifiziert.
 
@@ -63,86 +163,9 @@ Ein repo-weiter Security-Review führte zu folgender Härtung (Server-API, Offer
 - **Sicherheits-Updates bei Abhängigkeiten.** `electron` 37 → 39.8.x (mehrere Use-after-free-Fixes), `nodemailer` 6 → 9, `drizzle-orm` 0.44 → 0.45.2 (SQL-Injection-Fix), `hono` 4.9 → 4.12.25 und `@hono/node-server` → 1.19.13 (Offer-Portal). Die Root-`pnpm.overrides` pinnen gepatchtes `fast-uri`, `srvx`, `js-yaml` und `uuid` und entfernen das duplizierte `electron@37`. Hinweis: Der Electron-Major-Upgrade bedeutet, dass ein frisches `pnpm install` das Electron-Binary neu lädt; für lokales `pnpm dev` muss das gebündelte `chrome-sandbox` einmalig `root:root` + Modus `4755` sein (das paketierte AppImage ist davon nicht betroffen).
 - **`.env`-Dateien sind jetzt git-ignoriert.** `.gitignore` schließt `.env` / `.env.*` aus (behält `*.example`), um das versehentliche Committen von Secrets zu vermeiden; die Beispiel-Env-Datei dokumentiert, wie starke Werte erzeugt werden.
 
-### Deployment
+### Offer-Portal
 
 - **Offer-Portal als eigenständiger Docker-Installer.** Das Offer-Portal lässt sich für ein öffentliches, selbst gehostetes Deployment als Single-Container-Docker-Compose-Stack ausliefern — mit dauerhafter SQLite-Speicherung, PDFs auf der Platte (persistiert im benannten Volume `offer-portal-data`), Healthcheck und `restart: unless-stopped`. Neue Dateien: `apps/offer-portal/Dockerfile`, `docker-compose.offer-portal.yml`, `.env.offer-portal.example`. TLS terminiert ein vorgelagerter Reverse-Proxy; der Container ist standardmäßig nur an `127.0.0.1` gebunden. Start mit `pnpm docker:offer-portal` (siehe `docs/offer-portal.md`).
-
-Eine web-gehostete Demo der App gibt es hier: [Demo](https://demo.getbillme.com/).
-
-BITTE BEACHTEN: Dies ist noch eine Beta-Version. Erwarte kleinere Probleme und melde sie bitte, damit sie behoben werden können!
-
-<img src="assets/screenshot_billme.png" alt="Billme Screenshot" width="900" />
-
-## Funktionen
-
-- Visueller Rechnungs-/Angebots-Editor mit Drag-and-drop-Canvas-Blöcken, Ebenen und wiederverwendbaren Vorlagen
-- Vereinheitlichtes Rechnungs-/Angebots-Dashboard mit Suche, Status-Filtern, Portal-Synchronisation und Angebot-zu-Rechnung-Umwandlung
-- Profile für wiederkehrende Rechnungen (`Abo-Rechnungen`) mit Intervallplanung und manuellem Ausführen
-- Zahlungen werden direkt an der Rechnung erfasst (Teilzahlungen möglich); Einnahmen-Übersicht mit Statistiken
-- Kundenverwaltung mit mehreren Kontakten/Adressen plus Kennzahlen zu Umsatz und offenen Posten auf Kundenebene
-- Auf Deutschland ausgerichtete Einstellungen inklusive Zahlungsbedingungen, Nummerierung und optionalem ZUGFeRD-EN16931-E-Rechnungs-Export
-- Anpassbarer Standard-E-Mail-Betreff/-Text mit Dokument- und Kunden-Platzhaltern
-- Datenbank-Backup & -Wiederherstellung mit nativer Dateiauswahl
-- Automatisches Offsite-Backup beim Beenden der App (lokaler Ordner / WebDAV / rclone), in den Einstellungen konfigurierbar
-- Öffentliche Offer-Portal-API zum Veröffentlichen von Angeboten/Rechnungen, für Kundenentscheidungs-Flows und PDF-Zugriffslinks
-
-## GoBD
-
-Billme enthält technische Kontrollen, die GoBD-orientierte Abläufe unterstützen:
-
-- Append-only-Audit-Log auf DB-Ebene (Update/Delete durch SQL-Trigger blockiert)
-- Hash-verkettete Audit-Einträge mit eingebauter Integritätsprüfung
-- Audit-Export als CSV zur externen Prüfung/Dokumentation
-- Verpflichtende Begründungsabfragen in zentralen Änderungs-/Lösch-Flows
-
-Wichtig: GoBD-Konformität ist immer prozess- und einrichtungsabhängig (einschließlich organisatorischer Kontrollen und Verfahrensdokumentation). Billme erhebt keinen Anspruch auf eine offizielle GoBD-Zertifizierung durch Finanzbehörden.
-
-## Workspace
-
-- `apps/desktop`: Electron-Desktop-App
-- `apps/demo`: per Cloudflare Worker gehostete Browser-Demo (Desktop-UI + Mock-Services)
-- `apps/offer-portal`: Hono-TypeScript-Dienst für veröffentlichte Angebote/Rechnungen
-- `packages/ui`: Gemeinsame UI-Komponenten und Hilfsfunktionen
-
-## Voraussetzungen
-
-- Node.js 20+
-- `pnpm` 10+
-
-## Erste Schritte
-
-```bash
-pnpm install
-pnpm dev
-```
-
-Damit startet die Desktop-App im Entwicklungsmodus.
-
-## Gängige Befehle
-
-```bash
-pnpm dev                 # Desktop-App (Electron + Renderer)
-pnpm dev:demo            # Demo-App (Cloudflare Worker)
-pnpm dev:renderer        # Nur Renderer
-pnpm build               # Desktop-Bundles bauen
-pnpm build:demo          # Demo-Frontend bauen + Worker-Typecheck
-pnpm dist                # Verteilbare Desktop-Pakete bauen
-pnpm docker:offer-portal       # Offer-Portal-Container bauen + starten
-pnpm docker:offer-portal:logs
-pnpm docker:offer-portal:down
-pnpm test:e2e:smoke      # Desktop-E2E (Playwright + Electron)
-pnpm -C apps/desktop test
-pnpm -C apps/desktop typecheck
-pnpm deploy:demo         # Demo auf Cloudflare Workers deployen
-pnpm -C apps/offer-portal dev
-pnpm -C apps/offer-portal build
-```
-
-## Dokumentation
-
-- `docs/architecture.md`
-- `docs/offer-portal.md`
-- `docs/releasing.md`
 
 ## Hinweis zur KI-Unterstützung
 
