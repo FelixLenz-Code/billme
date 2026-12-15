@@ -13,7 +13,7 @@ Lokale Desktop-App (Electron + React + SQLite, Linux-AppImage) für **Kundenverw
 >
 > - Alle Rechte am Originalprojekt liegen bei dessen Urhebern. Die Lizenz des Originals ([FSL-1.1-ALv2](LICENSE)) gilt unverändert auch für diesen Fork und alle Änderungen darin.
 > - Name und Logo „Billme“ gehören den Urhebern des Originalprojekts und werden hier nur verwendet, um die Herkunft der Software kenntlich zu machen. Es besteht keine Verbindung zu den Urhebern und keine Billigung durch sie.
-> - Wer Billme nutzen möchte, sollte das [offizielle Projekt](https://github.com/bl4ckh4nd/billme) verwenden. Fehlerbehebungen aus diesem Fork stelle ich dem Original gern zur Verfügung.
+> - Wer Billme nutzen möchte, sollte das [offizielle Projekt](https://github.com/bl4ckh4nd/billme) verwenden.
 
 ## Funktionen
 
