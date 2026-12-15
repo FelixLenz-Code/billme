@@ -86,6 +86,8 @@ export const runMigrations = (db: Database.Database): void => {
   addColumnIfMissing(db, 'invoices', 'related_invoice_id', 'TEXT');
   addColumnIfMissing(db, 'invoices', 'related_invoice_number', 'TEXT');
   addColumnIfMissing(db, 'invoices', 'related_invoice_date', 'TEXT');
+  // XRechnung buyer reference (Leitweg-ID).
+  addColumnIfMissing(db, 'clients', 'leitweg_id', 'TEXT');
 
   // Offers: structured address snapshots
   addColumnIfMissing(db, 'offers', 'billing_address_json', 'TEXT');

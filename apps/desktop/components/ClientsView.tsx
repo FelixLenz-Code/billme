@@ -233,6 +233,7 @@ export const ClientsView: React.FC = () => {
             company,
             email: legacyEmail,
             salutation: (draft.salutation ?? '').trim() || undefined,
+            leitwegId: (draft.leitwegId ?? '').trim() || undefined,
             contactFirstName,
             contactLastName,
             contactPerson: combinedContact || draft.contactPerson.trim(),
@@ -612,6 +613,15 @@ export const ClientsView: React.FC = () => {
                                          value={draft.customerNumber ?? ''}
                                          onChange={(e) => setDraft({ ...draft, customerNumber: e.target.value })}
                                          placeholder="Automatisch bei leerem Feld"
+                                         className="w-full bg-surface-muted border border-border rounded-xl p-3 text-sm font-mono outline-none focus:ring-2 focus:ring-accent transition-shadow"
+                                     />
+                                 </div>
+                                 <div>
+                                     <label className="block text-xs font-bold text-gray-500 mb-1">Leitweg-ID (XRechnung)</label>
+                                     <input
+                                         value={draft.leitwegId ?? ''}
+                                         onChange={(e) => setDraft({ ...draft, leitwegId: e.target.value })}
+                                         placeholder="z. B. 04011000-12345-67 (nur Behörden)"
                                          className="w-full bg-surface-muted border border-border rounded-xl p-3 text-sm font-mono outline-none focus:ring-2 focus:ring-accent transition-shadow"
                                      />
                                  </div>

@@ -48,6 +48,7 @@ import { sendEmail, testEmailConfig, type SmtpConfig, type ResendConfig, type Em
 import { logEmail } from '../db/emailRepo';
 import { normalizeInvoiceForEinvoice } from '../services/einvoice/normalizeInvoiceForEinvoice';
 import { buildZugferdXml } from '../services/einvoice/zugferdXml';
+import { buildXRechnungXml, prepareXRechnung } from '../services/einvoice/xrechnungXml';
 import { embedZugferdInPdf } from '../services/einvoice/embedZugferdInPdf';
 import { manualDunningRun } from './dunningScheduler';
 import { manualRecurringRun } from './recurringScheduler';
@@ -143,6 +144,27 @@ export const registerIpcHandlers = (
     const db = requireDb();
     const settings = requireSettings(db);
     return cancelInvoice(db, id, reason, (doc) => normalizeInvoiceTaxData(doc, settings));
+  });
+
+  register(ipcMain, 'einvoice:exportXRechnung', async ({ id }) => {
+    const db = requireDb();
+    const settings = requireSettings(db);
+    const invoice = getInvoice(db, id);
+    if (!invoice) throw new Error('Rechnung nicht gefunden.');
+    if (invoice.status === 'draft') throw new Error('Entwürfe können nicht als XRechnung exportiert werden.');
+    const client = invoice.clientId ? getClient(db, invoice.clientId) : null;
+    const { doc, extras } = prepareXRechnung(invoice, settings, client);
+    const xml = buildXRechnungXml(doc, extras);
+
+    const safeName = `${invoice.number || 'xrechnung'}`.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_');
+    const res = await dialog.showSaveDialog({
+      title: 'XRechnung speichern unter',
+      defaultPath: `${safeName}.xml`,
+      filters: [{ name: 'XRechnung (XML)', extensions: ['xml'] }],
+    });
+    if (res.canceled || !res.filePath) return { path: null };
+    fs.writeFileSync(res.filePath, xml, 'utf8');
+    return { path: res.filePath };
   });
 
   register(ipcMain, 'invoices:delete', ({ id, reason }) => {
