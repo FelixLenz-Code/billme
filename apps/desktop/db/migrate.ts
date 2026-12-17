@@ -86,6 +86,9 @@ export const runMigrations = (db: Database.Database): void => {
   addColumnIfMissing(db, 'invoices', 'related_invoice_id', 'TEXT');
   addColumnIfMissing(db, 'invoices', 'related_invoice_number', 'TEXT');
   addColumnIfMissing(db, 'invoices', 'related_invoice_date', 'TEXT');
+  // Per-document layout template (NULL = active template).
+  addColumnIfMissing(db, 'invoices', 'template_id', 'TEXT');
+  addColumnIfMissing(db, 'offers', 'template_id', 'TEXT');
   // XRechnung buyer reference (Leitweg-ID).
   addColumnIfMissing(db, 'clients', 'leitweg_id', 'TEXT');
 

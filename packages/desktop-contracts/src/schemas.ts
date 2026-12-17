@@ -89,6 +89,7 @@ export const invoiceSchema = z.object({
   relatedInvoiceId: z.string().optional(),
   relatedInvoiceNumber: z.string().optional(),
   relatedInvoiceDate: z.string().optional(),
+  templateId: z.string().optional(),
   items: z.array(invoiceItemSchema),
   payments: z.array(paymentSchema),
   history: z.array(z.object({ date: z.string(), action: z.string() })).optional(),

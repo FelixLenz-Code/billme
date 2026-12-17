@@ -8,7 +8,7 @@ import { MOCK_SETTINGS } from '../data/mockData';
 import { ElementType } from '../types';
 import { getPreviewElements } from '../utils/documentPreview';
 import { useSettingsQuery } from '../hooks/useSettings';
-import { useActiveTemplateQuery, useTemplatesQuery, useSetActiveTemplateMutation } from '../hooks/useTemplates';
+import { useActiveTemplateQuery, useTemplatesQuery, useDocumentTemplate } from '../hooks/useTemplates';
 import { useClientsQuery } from '../hooks/useClients';
 import { useArticlesQuery } from '../hooks/useArticles';
 import { useProjectsQuery } from '../hooks/useProjects';
@@ -51,9 +51,11 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
   const effectiveSettings = settingsFromDb ?? MOCK_SETTINGS;
   const { data: activeTemplate } = useActiveTemplateQuery(templateType);
   const { data: templates = [] } = useTemplatesQuery(templateType);
-  const setActiveTemplateMutation = useSetActiveTemplateMutation();
+  // The template belongs to this document; choosing one never changes the
+  // default template for other documents.
+  const { template: documentTemplate, isMissing: templateMissing } = useDocumentTemplate(templateType, formData.templateId);
   const effectiveTemplate: InvoiceElement[] =
-    (activeTemplate?.elements as InvoiceElement[] | undefined) ?? (templateType === 'offer' ? INITIAL_OFFER_TEMPLATE : INITIAL_INVOICE_TEMPLATE);
+    (documentTemplate?.elements as InvoiceElement[] | undefined) ?? (templateType === 'offer' ? INITIAL_OFFER_TEMPLATE : INITIAL_INVOICE_TEMPLATE);
   const [selectedClientId, setSelectedClientId] = useState<string>(invoice.clientId ?? '');
   const [isNumberLocked, setIsNumberLocked] = useState<boolean>(mode === 'edit');
   const [articleToAddId, setArticleToAddId] = useState<string>('');
@@ -257,23 +259,32 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
                     <div>
                         <label className="block text-xs font-bold text-gray-500 mb-1">Vorlage</label>
                         <select
-                            value={activeTemplate?.id ?? ''}
+                            value={templateMissing ? '' : (documentTemplate?.id ?? '')}
                             onChange={(e) => {
                                 const id = e.target.value;
-                                if (!id) return;
-                                void setActiveTemplateMutation.mutateAsync({ kind: templateType, templateId: id });
+                                setFormData((prev) => ({ ...prev, templateId: id || undefined }));
                             }}
                             className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-sm font-medium focus:ring-2 focus:ring-accent outline-none"
                         >
-                            {templates.length === 0 && <option value="">Standardvorlage</option>}
+                            {(templates.length === 0 || templateMissing) && (
+                                <option value="">{activeTemplate ? `Standard (${activeTemplate.name})` : 'Standardlayout'}</option>
+                            )}
                             {templates.map((t) => (
-                                <option key={t.id} value={t.id}>{t.name}</option>
+                                <option key={t.id} value={t.id}>
+                                    {t.name}{t.id === activeTemplate?.id ? ' (Standard)' : ''}
+                                </option>
                             ))}
                         </select>
-                        {templates.length === 0 && (
-                            <p className="mt-1 text-xs text-gray-400">
-                                Noch keine {templateType === 'offer' ? 'Angebotsvorlage' : 'Rechnungsvorlage'} angelegt – es wird die Standardvorlage verwendet.
+                        {templateMissing ? (
+                            <p className="mt-1 text-xs text-warning">
+                                Die bisherige Vorlage wurde gelöscht – es wird die Standardvorlage verwendet.
                             </p>
+                        ) : templates.length === 0 ? (
+                            <p className="mt-1 text-xs text-gray-400">
+                                Noch keine {templateType === 'offer' ? 'Angebotsvorlage' : 'Rechnungsvorlage'} angelegt – es wird das Standardlayout verwendet.
+                            </p>
+                        ) : (
+                            <p className="mt-1 text-xs text-gray-400">Gilt nur für dieses Dokument.</p>
                         )}
                     </div>
                     <div className="grid grid-cols-2 gap-4">
@@ -566,6 +577,9 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
                       const resolvedTaxMode = resolveInvoiceTaxMode(formData.taxMode, effectiveSettings);
                       const normalized: Invoice = {
                         ...formData,
+                        // Pin the template the document was created with, so a
+                        // later change of the default does not alter its layout.
+                        templateId: templateMissing ? undefined : (formData.templateId ?? documentTemplate?.id),
                         taxMode: resolvedTaxMode,
                         taxSnapshot,
                         amount: taxSnapshot.grossAmount,

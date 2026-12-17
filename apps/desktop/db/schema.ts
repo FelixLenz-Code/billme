@@ -24,6 +24,7 @@ export const invoices = sqliteTable('invoices', {
   relatedInvoiceId: text('related_invoice_id'),
   relatedInvoiceNumber: text('related_invoice_number'),
   relatedInvoiceDate: text('related_invoice_date'),
+  templateId: text('template_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
@@ -78,6 +79,7 @@ export const offers = sqliteTable('offers', {
   acceptedUserAgent: text('accepted_user_agent'),
   decision: text('decision'),
   decisionTextVersion: text('decision_text_version'),
+  templateId: text('template_id'),
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });

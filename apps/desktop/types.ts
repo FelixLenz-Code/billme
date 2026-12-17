@@ -290,6 +290,8 @@ export interface Invoice {
   relatedInvoiceId?: string;
   relatedInvoiceNumber?: string;
   relatedInvoiceDate?: string;
+  // Layout template for this document; falls back to the active template.
+  templateId?: string;
   status: InvoiceStatus;
   dunningLevel?: number; // 0 = None, 1 = Level 1, etc.
   items: InvoiceItem[];

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Invoice } from '../types';
 import { bootstrapSql } from './bootstrap';
 import { runMigrations } from './migrate';
-import { createInvoiceFromOffer, getInvoice } from './invoicesRepo';
+import { createInvoiceFromOffer, getInvoice, upsertInvoice } from './invoicesRepo';
 import {
   applyOfferDecision,
   getOffer,
@@ -131,6 +131,25 @@ const baseOffer: Invoice = {
 };
 
 describe.skipIf(!canRunNativeSqlite)('invoice/offer shared domain wrappers', () => {
+  it('stores the layout template per document and keeps it on update', () => {
+    const db = createDb();
+
+    upsertOffer(db, { ...baseOffer, templateId: 'tpl-offer-a' }, 'initial offer');
+    expect(getOffer(db, baseOffer.id)?.templateId).toBe('tpl-offer-a');
+    upsertOffer(db, { ...baseOffer, templateId: 'tpl-offer-b' }, 'switch template');
+    expect(getOffer(db, baseOffer.id)?.templateId).toBe('tpl-offer-b');
+
+    const invoice: Invoice = { ...baseOffer, id: 'invoice-1', number: 'RE-2025-001', templateId: 'tpl-invoice' };
+    upsertInvoice(db, invoice, 'initial invoice');
+    expect(getInvoice(db, invoice.id)?.templateId).toBe('tpl-invoice');
+    upsertInvoice(db, { ...invoice, templateId: undefined }, 'follow default');
+    expect(getInvoice(db, invoice.id)?.templateId).toBeUndefined();
+
+    // An invoice created from an offer uses invoice templates, not the offer's.
+    const converted = createInvoiceFromOffer(db, baseOffer.id, 'invoice-from-offer');
+    expect(converted.templateId).toBeUndefined();
+  });
+
   it('publishes offers, tracks pending sync, and applies portal decisions with audit history', () => {
     const db = createDb();
 

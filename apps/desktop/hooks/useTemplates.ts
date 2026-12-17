@@ -62,3 +62,22 @@ export const useSetActiveTemplateMutation = () => {
     },
   });
 };
+
+/**
+ * Template used to render one document: the document's own template if it
+ * still exists, otherwise the active template of its kind, otherwise the
+ * built-in default layout. `isLoading` stays true until both queries are done,
+ * so PDF rendering never falls back to the default by accident.
+ */
+export const useDocumentTemplate = (kind: DocumentTemplateKind, templateId?: string) => {
+  const templatesQuery = useTemplatesQuery(kind);
+  const activeQuery = useActiveTemplateQuery(kind);
+  const own = templateId ? templatesQuery.data?.find((t) => t.id === templateId) : undefined;
+  const template = own ?? activeQuery.data ?? null;
+  return {
+    template,
+    /** The document names a template that no longer exists. */
+    isMissing: !!templateId && !templatesQuery.isLoading && !own,
+    isLoading: templatesQuery.isLoading || activeQuery.isLoading,
+  };
+};

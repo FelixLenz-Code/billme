@@ -41,6 +41,7 @@ type InvoiceRow = {
   related_invoice_id: string | null;
   related_invoice_number: string | null;
   related_invoice_date: string | null;
+  template_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -90,6 +91,7 @@ type OfferRow = {
   accepted_user_agent: string | null;
   decision: string | null;
   decision_text_version: string | null;
+  template_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -168,6 +170,7 @@ export interface LegacyInvoiceDocument {
   relatedInvoiceId?: string;
   relatedInvoiceNumber?: string;
   relatedInvoiceDate?: string;
+  templateId?: string;
   items: LegacyInvoiceItem[];
   payments: LegacyPayment[];
   history?: Array<{ date: string; action: string }>;
@@ -255,6 +258,7 @@ export const toDomainInvoice = (scope: TenantScope, invoice: LegacyInvoiceDocume
     relatedInvoiceId: invoice.relatedInvoiceId,
     relatedInvoiceNumber: invoice.relatedInvoiceNumber,
     relatedInvoiceDate: invoice.relatedInvoiceDate,
+    templateId: invoice.templateId,
     items: (invoice.items ?? []).map((item) => ({
       description: item.description,
       quantity: item.quantity,
@@ -316,6 +320,7 @@ export const toDomainOffer = (scope: TenantScope, offer: LegacyInvoiceDocument):
     amount: offer.amount,
     status: offer.status as Offer['status'],
     share,
+    templateId: offer.templateId,
     items: (offer.items ?? []).map((item) => ({
       description: item.description,
       quantity: item.quantity,
@@ -353,6 +358,7 @@ export const toLegacyInvoice = (invoice: Invoice): LegacyInvoiceDocument => {
     relatedInvoiceId: invoice.relatedInvoiceId,
     relatedInvoiceNumber: invoice.relatedInvoiceNumber,
     relatedInvoiceDate: invoice.relatedInvoiceDate,
+    templateId: invoice.templateId,
     items: invoice.items.map((item) => ({
       description: item.description,
       quantity: item.quantity,
@@ -398,6 +404,7 @@ export const toLegacyOffer = (offer: Offer): LegacyInvoiceDocument => {
     dueDate: offer.validUntil,
     amount: offer.amount,
     status: offer.status,
+    templateId: offer.templateId,
     items: offer.items.map((item) => ({
       description: item.description,
       quantity: item.quantity,
@@ -443,6 +450,7 @@ const rowToInvoice = (
     relatedInvoiceId: row.related_invoice_id ?? undefined,
     relatedInvoiceNumber: row.related_invoice_number ?? undefined,
     relatedInvoiceDate: row.related_invoice_date ?? undefined,
+    templateId: row.template_id ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     items: itemRows.map((item) => ({
@@ -506,6 +514,7 @@ const rowToOffer = (scope: TenantScope, row: OfferRow, itemRows: OfferItemRow[])
     amount: row.amount,
     status: row.status as Offer['status'],
     share,
+    templateId: row.template_id ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     items: itemRows.map((item) => ({
@@ -603,12 +612,12 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
           INSERT INTO invoices (
             id, client_id, client_number, project_id, number, client, client_email, client_address, billing_address_json, shipping_address_json,
             tax_mode, tax_meta_json, tax_snapshot_json, date, due_date, service_period, amount, status, dunning_level,
-            document_kind, related_invoice_id, related_invoice_number, related_invoice_date,
+            document_kind, related_invoice_id, related_invoice_number, related_invoice_date, template_id,
             created_at, updated_at
           ) VALUES (
             @id, @clientId, @clientNumber, @projectId, @number, @client, @clientEmail, @clientAddress, @billingAddressJson, @shippingAddressJson,
             @taxMode, @taxMetaJson, @taxSnapshotJson, @date, @dueDate, @servicePeriod, @amount, @status, @dunningLevel,
-            @documentKind, @relatedInvoiceId, @relatedInvoiceNumber, @relatedInvoiceDate,
+            @documentKind, @relatedInvoiceId, @relatedInvoiceNumber, @relatedInvoiceDate, @templateId,
             @createdAt, @updatedAt
           )
         `,
@@ -636,6 +645,7 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
         relatedInvoiceId: invoice.relatedInvoiceId ?? null,
         relatedInvoiceNumber: invoice.relatedInvoiceNumber ?? null,
         relatedInvoiceDate: invoice.relatedInvoiceDate ?? null,
+        templateId: invoice.templateId ?? null,
         createdAt: now,
         updatedAt: now,
       });
@@ -665,6 +675,7 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
             related_invoice_id = @relatedInvoiceId,
             related_invoice_number = @relatedInvoiceNumber,
             related_invoice_date = @relatedInvoiceDate,
+            template_id = @templateId,
             updated_at = @updatedAt
           WHERE id = @id
         `,
@@ -692,6 +703,7 @@ export const createSqliteInvoiceRepository = (db: Database.Database): SqliteInvo
         relatedInvoiceId: invoice.relatedInvoiceId ?? null,
         relatedInvoiceNumber: invoice.relatedInvoiceNumber ?? null,
         relatedInvoiceDate: invoice.relatedInvoiceDate ?? null,
+        templateId: invoice.templateId ?? null,
         updatedAt: now,
       });
     }
@@ -784,12 +796,12 @@ export const createSqliteOfferRepository = (db: Database.Database): SqliteOfferR
           INSERT INTO offers (
             id, client_id, client_number, project_id, number, client, client_email, client_address, billing_address_json, shipping_address_json,
             tax_mode, tax_meta_json, tax_snapshot_json, date, valid_until, amount, status,
-            share_token, share_published_at, accepted_at, accepted_by, accepted_email, accepted_user_agent, decision, decision_text_version,
+            share_token, share_published_at, accepted_at, accepted_by, accepted_email, accepted_user_agent, decision, decision_text_version, template_id,
             created_at, updated_at
           ) VALUES (
             @id, @clientId, @clientNumber, @projectId, @number, @client, @clientEmail, @clientAddress, @billingAddressJson, @shippingAddressJson,
             @taxMode, @taxMetaJson, @taxSnapshotJson, @date, @validUntil, @amount, @status,
-            @shareToken, @sharePublishedAt, @acceptedAt, @acceptedBy, @acceptedEmail, @acceptedUserAgent, @decision, @decisionTextVersion,
+            @shareToken, @sharePublishedAt, @acceptedAt, @acceptedBy, @acceptedEmail, @acceptedUserAgent, @decision, @decisionTextVersion, @templateId,
             @createdAt, @updatedAt
           )
         `,
@@ -819,6 +831,7 @@ export const createSqliteOfferRepository = (db: Database.Database): SqliteOfferR
         acceptedUserAgent: offer.share?.acceptedUserAgent ?? null,
         decision: offer.share?.decision ?? null,
         decisionTextVersion: offer.share?.decisionTextVersion ?? null,
+        templateId: offer.templateId ?? null,
         createdAt: now,
         updatedAt: now,
       });
@@ -850,6 +863,7 @@ export const createSqliteOfferRepository = (db: Database.Database): SqliteOfferR
             accepted_user_agent = @acceptedUserAgent,
             decision = @decision,
             decision_text_version = @decisionTextVersion,
+            template_id = @templateId,
             updated_at = @updatedAt
           WHERE id = @id
         `,
@@ -879,6 +893,7 @@ export const createSqliteOfferRepository = (db: Database.Database): SqliteOfferR
         acceptedUserAgent: offer.share?.acceptedUserAgent ?? null,
         decision: offer.share?.decision ?? null,
         decisionTextVersion: offer.share?.decisionTextVersion ?? null,
+        templateId: offer.templateId ?? null,
         updatedAt: now,
       });
     }

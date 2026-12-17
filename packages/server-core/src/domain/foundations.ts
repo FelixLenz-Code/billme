@@ -287,6 +287,8 @@ export const billingDocumentBaseSchema = z.object({
   amount: z.number(),
   items: z.array(billingLineItemSchema).default([]),
   history: z.array(documentHistoryEntrySchema).default([]),
+  // Layout template; unset = active template of the document kind.
+  templateId: z.string().optional(),
   createdAt: isoDateTimeSchema.optional(),
   updatedAt: isoDateTimeSchema.optional(),
 });

@@ -2,7 +2,7 @@ import React from 'react';
 import { A4_HEIGHT_PX, A4_WIDTH_PX, INITIAL_INVOICE_TEMPLATE, INITIAL_OFFER_TEMPLATE } from '../constants';
 import { CanvasElement } from './CanvasElement';
 import { useSettingsQuery } from '../hooks/useSettings';
-import { useActiveTemplateQuery } from '../hooks/useTemplates';
+import { useDocumentTemplate } from '../hooks/useTemplates';
 import { MOCK_SETTINGS } from '../data/mockData';
 import { useInvoicesQuery } from '../hooks/useInvoices';
 import { useOffersQuery } from '../hooks/useOffers';
@@ -11,9 +11,6 @@ import { getPreviewElements } from '../utils/documentPreview';
 export const PrintDocument: React.FC<{ kind: 'invoice' | 'offer'; id: string }> = ({ kind, id }) => {
   const { data: settingsFromDb } = useSettingsQuery();
   const settings = settingsFromDb ?? MOCK_SETTINGS;
-  const { data: activeTemplate } = useActiveTemplateQuery(kind);
-  const template = activeTemplate?.elements ?? (kind === 'offer' ? INITIAL_OFFER_TEMPLATE : INITIAL_INVOICE_TEMPLATE);
-
   const invoicesQuery = useInvoicesQuery();
   const offersQuery = useOffersQuery();
   const doc =
@@ -21,10 +18,14 @@ export const PrintDocument: React.FC<{ kind: 'invoice' | 'offer'; id: string }> 
       ? (offersQuery.data ?? []).find((o) => o.id === id)
       : (invoicesQuery.data ?? []).find((i) => i.id === id);
 
+  // The document's own template, else the active one, else the default layout.
+  const { template: docTemplate, isLoading: templateLoading } = useDocumentTemplate(kind, doc?.templateId);
+  const template = docTemplate?.elements ?? (kind === 'offer' ? INITIAL_OFFER_TEMPLATE : INITIAL_INVOICE_TEMPLATE);
+
   const previewElements = React.useMemo(() => {
-    if (!doc) return [];
+    if (!doc || templateLoading) return [];
     return getPreviewElements(doc, template as any, settings as any);
-  }, [doc, template, settings]);
+  }, [doc, template, settings, templateLoading]);
 
   React.useEffect(() => {
     (globalThis as any).__PDF_READY__ = false;
