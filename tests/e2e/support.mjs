@@ -8,7 +8,9 @@ import { _electron as electron } from 'playwright';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const electronBinary = path.join(path.dirname(require.resolve('electron')), 'dist', 'electron');
+// require('electron') returns the binary path and, since Electron 45, downloads
+// the binary on first use (there is no postinstall download any more).
+const electronBinary = require('electron');
 const APP_PATHS = {
   desktop: {
     cwd: path.join(repoRoot, 'apps', 'desktop'),

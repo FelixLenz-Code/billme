@@ -1,9 +1,23 @@
-name: E2E Nightly
+name: E2E Full
 
+# The full Electron E2E suite (CI only runs the smoke test). It used to run
+# every night, also when nothing had changed; now it runs when app or test code
+# lands on main, and can be started by hand.
 on:
-  schedule:
-    - cron: '30 2 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/**'
+      - 'tests/e2e/**'
+      - 'playwright.config.mjs'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/e2e-nightly.yml'
   workflow_dispatch:
+
+concurrency:
+  group: e2e-full-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   e2e-desktop-full:
@@ -30,8 +44,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install virtual display for Electron
+      - name: Desktop build
+        # The tests start the built app (dist/main, dist/renderer).
+        run: pnpm -C apps/desktop build
+
+      - name: Install virtual display and runtime libraries for Electron
+        # xvfb: Electron needs an X display. libsecret: needed by keytar.
         run: sudo apt-get update && sudo apt-get install -y xvfb libsecret-1-0
+
+      - name: Check native modules load in Electron
+        # Also downloads the Electron binary (Electron 45 has no postinstall download).
+        working-directory: apps/desktop
+        run: ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron -e "require('better-sqlite3'); require('keytar'); console.log('native modules OK')"
 
       - name: Run full E2E suite
         # Electron needs an X display; GitHub runners have none.
