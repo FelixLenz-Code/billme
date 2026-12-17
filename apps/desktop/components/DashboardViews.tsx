@@ -4,8 +4,10 @@ import { createPortal } from 'react-dom';
 import {
     Euro, TrendingUp, TrendingDown, Users, Clock, Plus, ArrowRight, FileText,
     ArrowUpRight, CheckCircle, CreditCard, MoreHorizontal, ShieldCheck,
-    PieChart, ArrowLeft, ArrowDownLeft, Search, Link, X, LayoutTemplate, Settings2, Trash2
+    PieChart, ArrowLeft, ArrowDownLeft, Search, Link, X, LayoutTemplate, Settings2, Trash2,
+    Copy, Pencil, Star
 } from 'lucide-react';
+import { TemplateThumbnail } from './TemplateThumbnail';
 import { Button } from '@billme/ui';
 import { RevenueLimitsCard } from './RevenueLimitsCard';
 import { Invoice, AppSettings } from '../types';
@@ -684,16 +686,26 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
   );
 };
 
-export const TemplatesView: React.FC<{ onOpenEditor: (type: 'invoice' | 'offer') => void }> = ({ onOpenEditor }) => {
+export const TemplatesView: React.FC<{
+    onOpenEditor: (type: 'invoice' | 'offer', templateId?: string) => void;
+}> = ({ onOpenEditor }) => {
     const [activeTab, setActiveTab] = useState<'invoice' | 'offer'>('invoice');
-    const { data: templates = [] } = useTemplatesQuery(activeTab);
+    const { data: templates = [], isLoading } = useTemplatesQuery(activeTab);
     const { data: activeTemplate } = useActiveTemplateQuery(activeTab);
     const setActiveTemplateMutation = useSetActiveTemplateMutation();
     const upsertTemplateMutation = useUpsertTemplateMutation();
     const deleteTemplateMutation = useDeleteTemplateMutation();
 
+    const kindLabel = activeTab === 'offer' ? 'Angebotsvorlage' : 'Rechnungsvorlage';
+    const defaultElements = (activeTab === 'offer' ? INITIAL_OFFER_TEMPLATE : INITIAL_INVOICE_TEMPLATE) as InvoiceElement[];
+
     const handleDeleteTemplate = async (t: { id: string; name: string }) => {
-        const confirmed = window.confirm(`Vorlage "${t.name}" wirklich löschen?`);
+        const isDefault = t.id === activeTemplate?.id;
+        const confirmed = window.confirm(
+            isDefault
+                ? `"${t.name}" ist die Standardvorlage. Nach dem Löschen wird das eingebaute Standardlayout verwendet. Wirklich löschen?`
+                : `Vorlage "${t.name}" wirklich löschen?`,
+        );
         if (!confirmed) return;
         try {
             await deleteTemplateMutation.mutateAsync(t.id);
@@ -702,131 +714,162 @@ export const TemplatesView: React.FC<{ onOpenEditor: (type: 'invoice' | 'offer')
         }
     };
 
-    const handleCreateNewTemplate = async () => {
-        const baseElements =
-            activeTemplate?.elements ??
-            (activeTab === 'offer' ? INITIAL_OFFER_TEMPLATE : INITIAL_INVOICE_TEMPLATE);
-
-        const now = new Date();
-        const ts = now.toISOString();
+    const saveNewTemplate = async (name: string, elements: InvoiceElement[]) => {
+        const ts = new Date().toISOString();
         const template: DocumentTemplate = {
             id: uuidv4(),
             kind: activeTab,
-            name:
-                activeTab === 'offer'
-                    ? `Angebotsvorlage ${now.toLocaleDateString('de-DE')}`
-                    : `Rechnungsvorlage ${now.toLocaleDateString('de-DE')}`,
-            elements: baseElements as unknown as InvoiceElement[],
+            name,
+            elements: structuredClone(elements),
             createdAt: ts,
             updatedAt: ts,
         };
-
-        try {
-            const saved = await upsertTemplateMutation.mutateAsync(template);
+        const saved = await upsertTemplateMutation.mutateAsync(template);
+        // The very first template becomes the default; later ones never switch it silently.
+        if (!activeTemplate) {
             await setActiveTemplateMutation.mutateAsync({ kind: activeTab, templateId: saved.id });
-            onOpenEditor(activeTab);
+        }
+        return saved;
+    };
+
+    const handleCreateNewTemplate = async () => {
+        try {
+            const saved = await saveNewTemplate(`Neue ${kindLabel}`, defaultElements);
+            onOpenEditor(activeTab, saved.id);
         } catch (e) {
             alert(`Vorlage anlegen fehlgeschlagen: ${String(e)}`);
         }
     };
 
+    const handleDuplicateTemplate = async (t: { name: string; elements: unknown }) => {
+        try {
+            await saveNewTemplate(`${t.name} (Kopie)`, t.elements as InvoiceElement[]);
+        } catch (e) {
+            alert(`Vorlage duplizieren fehlgeschlagen: ${String(e)}`);
+        }
+    };
+
+    const isBusy = upsertTemplateMutation.isPending || setActiveTemplateMutation.isPending;
+    const iconAction =
+        'w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-200 hover:border-black hover:text-black dark:hover:border-gray-300 transition-colors';
+
     return (
         <div className="bg-white dark:bg-gray-900 rounded-[2.5rem] shadow-sm p-8 min-h-[80vh] animate-enter">
-            <div className="flex items-center justify-between mb-8">
+            <div className="flex items-center justify-between mb-8 gap-4">
                 <div>
                     <h3 className="font-bold text-2xl text-gray-900 dark:text-gray-100 mb-1">Vorlagen</h3>
-                    <p className="text-sm text-gray-500">Gestalten Sie Ihre Geschäftsdokumente.</p>
+                    <p className="text-sm text-gray-500">
+                        Die mit <Star size={12} className="inline -mt-0.5 fill-accent text-black" /> markierte Vorlage wird für neue {activeTab === 'offer' ? 'Angebote' : 'Rechnungen'} verwendet.
+                    </p>
                 </div>
                 <div className="bg-gray-100 dark:bg-gray-800 p-1 rounded-full flex items-center">
-                    <button 
-                        onClick={() => setActiveTab('invoice')}
-                        className={`px-6 py-2 rounded-full text-xs font-bold transition-all ${activeTab === 'invoice' ? 'bg-white dark:bg-gray-700 shadow text-black dark:text-gray-100' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
-                    >
-                        Rechnungen
-                    </button>
-                    <button 
-                        onClick={() => setActiveTab('offer')}
-                        className={`px-6 py-2 rounded-full text-xs font-bold transition-all ${activeTab === 'offer' ? 'bg-white dark:bg-gray-700 shadow text-black dark:text-gray-100' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
-                    >
-                        Angebote
-                    </button>
+                    {(['invoice', 'offer'] as const).map((tab) => (
+                        <button
+                            key={tab}
+                            onClick={() => setActiveTab(tab)}
+                            className={`px-6 py-2 rounded-full text-xs font-bold transition-all ${activeTab === tab ? 'bg-white dark:bg-gray-700 shadow text-black dark:text-gray-100' : 'text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300'}`}
+                        >
+                            {tab === 'invoice' ? 'Rechnungen' : 'Angebote'}
+                        </button>
+                    ))}
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {/* Create New Card */}
-                <div 
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {/* Create new */}
+                <button
                     onClick={() => void handleCreateNewTemplate()}
-                    className="aspect-[3/4] bg-gray-50 dark:bg-gray-800 rounded-[2rem] border-2 border-dashed border-gray-200 dark:border-gray-700 flex flex-col items-center justify-center gap-4 cursor-pointer hover:border-black dark:hover:border-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 transition-all group animate-scale-in"
+                    disabled={isBusy}
+                    className="min-h-[22rem] rounded-[2rem] border-2 border-dashed border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 flex flex-col items-center justify-center gap-4 hover:border-black dark:hover:border-gray-400 transition-colors group disabled:opacity-50"
                 >
-                    <div className="w-16 h-16 bg-white dark:bg-gray-700 rounded-full flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform">
-                        <Plus size={24} className="text-gray-400 group-hover:text-black" />
-                    </div>
-                    <span className="font-bold text-gray-400 group-hover:text-black text-center px-4">
-                        Neue {activeTab === 'invoice' ? 'Rechnungsvorlage' : 'Angebotsvorlage'}
+                    <span className="w-14 h-14 bg-white dark:bg-gray-700 rounded-full flex items-center justify-center shadow-sm">
+                        <Plus size={22} className="text-gray-400 group-hover:text-black dark:group-hover:text-white" />
                     </span>
-                </div>
+                    <span className="font-bold text-gray-500 group-hover:text-black dark:group-hover:text-white text-center px-4">
+                        Neue {kindLabel}
+                    </span>
+                    <span className="text-xs text-gray-400 px-6 text-center">Startet mit dem Standardlayout</span>
+                </button>
 
-                {/* Templates */}
-                {templates.map((t, idx) => (
-                <div
-                    key={t.id}
-                    className="aspect-[3/4] bg-surface rounded-[2rem] border border-border p-4 flex flex-col hover:border-border hover:-translate-y-2 transition-all cursor-pointer group relative overflow-hidden animate-scale-in"
-                    style={{ animationDelay: `${100 + idx * 50}ms` }}
-                    onClick={() => onOpenEditor(activeTab)}
-                >
-                    <div className="flex-1 bg-gray-50 rounded-2xl mb-4 relative overflow-hidden flex flex-col p-4 gap-2 border border-gray-100">
-                         {/* Mini preview abstraction */}
-                         <div className="w-1/3 h-2 bg-gray-200 rounded-full self-end"></div>
-                         <div className="w-1/2 h-2 bg-gray-200 rounded-full mt-4"></div>
-                         <div className="w-full h-1 bg-gray-100 rounded-full mt-2"></div>
-                         <div className="w-full h-1 bg-gray-100 rounded-full"></div>
-                         
-                         <div className="mt-auto bg-white border border-gray-100 p-2 rounded-lg">
-                             <div className="w-full h-1 bg-gray-100 rounded-full mb-1"></div>
-                             <div className="flex justify-between">
-                                 <div className="w-1/4 h-1 bg-gray-100 rounded-full"></div>
-                                 <div className="w-1/4 h-1 bg-gray-200 rounded-full"></div>
-                             </div>
-                         </div>
+                {/* Built-in layout, shown while no own template is the default */}
+                {!isLoading && !activeTemplate && (
+                    <div className="rounded-[2rem] border border-gray-200 dark:border-gray-700 p-4 flex flex-col gap-3">
+                        <div className="px-2 pt-2 pb-1">
+                            <TemplateThumbnail elements={defaultElements} />
+                        </div>
+                        <div className="px-2 pb-1">
+                            <div className="flex items-center gap-2">
+                                <Star size={14} className="fill-accent text-black shrink-0" />
+                                <h4 className="font-bold dark:text-gray-100 truncate">Standardlayout</h4>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-0.5">Eingebaut · wird verwendet, solange keine eigene Vorlage Standard ist</p>
+                        </div>
                     </div>
-                    <h4 className="font-bold text-lg dark:text-gray-100">{t.name}</h4>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">A4 • {t.id === activeTemplate?.id ? 'Aktiv' : 'Vorlage'}</p>
+                )}
 
-                    <button
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            void setActiveTemplateMutation.mutateAsync({ kind: activeTab, templateId: t.id });
-                        }}
-                        className={`absolute top-4 left-4 px-3 py-1 rounded-full text-[10px] font-bold uppercase border transition-colors ${
-                            t.id === activeTemplate?.id
-                                ? 'bg-accent text-black border-accent'
-                                : 'bg-white dark:bg-gray-700 text-gray-600 dark:text-gray-200 border-gray-200 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-600'
-                        }`}
-                    >
-                        {t.id === activeTemplate?.id ? 'Aktiv' : 'Aktivieren'}
-                    </button>
-                    
-                    <button
-                        onClick={(e) => { e.stopPropagation(); void handleDeleteTemplate(t); }}
-                        title="Vorlage löschen"
-                        className="absolute bottom-4 left-4 bg-white dark:bg-gray-700 text-error border border-gray-200 dark:border-gray-600 w-10 h-10 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-error hover:text-white transition-all translate-y-2 group-hover:translate-y-0"
-                    >
-                        <Trash2 size={16} />
-                    </button>
-
-                    <button onClick={(e) => { e.stopPropagation(); onOpenEditor(activeTab); }} className="absolute bottom-4 right-4 bg-black text-white w-10 h-10 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all translate-y-2 group-hover:translate-y-0">
-                        <ArrowUpRight size={18} />
-                    </button>
-                    
-                    <div className="absolute top-4 right-4">
-                        {activeTab === 'offer' && (
-                            <span className="bg-purple-100 text-purple-600 px-2 py-1 rounded text-[10px] font-bold uppercase">Angebot</span>
-                        )}
-                    </div>
-                </div>
-                ))}
+                {templates.map((t) => {
+                    const isDefault = t.id === activeTemplate?.id;
+                    return (
+                        <div
+                            key={t.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => onOpenEditor(activeTab, t.id)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') onOpenEditor(activeTab, t.id); }}
+                            className={`group rounded-[2rem] border p-4 flex flex-col gap-3 cursor-pointer transition-colors ${isDefault ? 'border-black dark:border-gray-300' : 'border-gray-200 dark:border-gray-700 hover:border-gray-400'}`}
+                        >
+                            <div className="relative px-2 pt-2 pb-1">
+                                <TemplateThumbnail elements={t.elements as InvoiceElement[]} />
+                                <div className="absolute inset-0 flex items-end justify-end gap-2 p-4 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); void handleDuplicateTemplate(t); }}
+                                        disabled={isBusy}
+                                        title="Duplizieren"
+                                        className={iconAction}
+                                    >
+                                        <Copy size={15} />
+                                    </button>
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); void handleDeleteTemplate(t); }}
+                                        title="Löschen"
+                                        className={`${iconAction} hover:!border-error hover:!text-error`}
+                                    >
+                                        <Trash2 size={15} />
+                                    </button>
+                                    <span className="h-9 px-4 rounded-full bg-black text-white text-xs font-bold flex items-center gap-1.5">
+                                        <Pencil size={13} /> Bearbeiten
+                                    </span>
+                                </div>
+                            </div>
+                            <div className="px-2 pb-1 flex items-start gap-2">
+                                <div className="flex-1 min-w-0">
+                                    <h4 className="font-bold dark:text-gray-100 truncate" title={t.name}>{t.name}</h4>
+                                    <p className="text-xs text-gray-500 mt-0.5">
+                                        Geändert {new Date(t.updatedAt).toLocaleDateString('de-DE')}
+                                    </p>
+                                </div>
+                                {isDefault ? (
+                                    <span className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent text-black text-[11px] font-bold">
+                                        <Star size={11} className="fill-black" /> Standard
+                                    </span>
+                                ) : (
+                                    <button
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            void setActiveTemplateMutation.mutateAsync({ kind: activeTab, templateId: t.id });
+                                        }}
+                                        disabled={isBusy}
+                                        className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-full border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 text-[11px] font-bold hover:border-black dark:hover:border-gray-300 transition-colors"
+                                        title="Für neue Dokumente verwenden"
+                                    >
+                                        <Star size={11} /> Als Standard
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    );
+                })}
             </div>
         </div>
     );
-}
+};

@@ -1,371 +1,499 @@
-
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { InvoiceElement, ElementType, TableColumn } from '../types';
-import { Type, AlignLeft, AlignCenter, AlignRight, Bold, Trash2, QrCode, Columns, Eye, EyeOff, AlertTriangle, Database, ChevronDown, ChevronRight } from 'lucide-react';
+import {
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Bold,
+  Trash2,
+  Copy,
+  Eye,
+  EyeOff,
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  MousePointerClick,
+  Upload,
+} from 'lucide-react';
 import { VARIABLE_GROUPS } from '../utils/placeholders';
+import { getElementDisplayName } from './LayersPanel';
+import { MM_TO_PX } from '../constants';
 
 interface PropertiesPanelProps {
   element: InvoiceElement | null;
   onUpdate: (id: string, updates: Partial<InvoiceElement>) => void;
   onDelete: (id: string) => void;
+  onDuplicate?: (id: string) => void;
 }
 
-export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ element, onUpdate, onDelete }) => {
-  const [openVariableGroup, setOpenVariableGroup] = useState<string | null>('Rechnung');
+const MAX_IMAGE_BYTES = 1024 * 1024; // keep templates small – they are stored as JSON
+
+const inputClass =
+  'w-full border border-gray-200 bg-white rounded-lg px-2.5 py-1.5 text-sm focus:ring-2 focus:ring-accent focus:border-transparent outline-none';
+
+const Section: React.FC<{ title: string; children: React.ReactNode; aside?: React.ReactNode }> = ({ title, children, aside }) => (
+  <section className="space-y-3">
+    <div className="flex items-center justify-between">
+      <h4 className="text-xs font-bold text-gray-500">{title}</h4>
+      {aside}
+    </div>
+    {children}
+  </section>
+);
+
+const Field: React.FC<{ label: string; unit?: string; children: React.ReactNode }> = ({ label, unit, children }) => (
+  <label className="block">
+    <span className="text-[11px] text-gray-500 mb-1 block">
+      {label}
+      {unit && <span className="text-gray-400"> ({unit})</span>}
+    </span>
+    {children}
+  </label>
+);
+
+// Positions and sizes are stored in px (96 dpi); the panel shows mm and pt.
+const PX_PER_MM = MM_TO_PX;
+const PX_PER_PT = 4 / 3;
+const toMm = (px: number) => px / PX_PER_MM;
+const fromMm = (mm: number) => mm * PX_PER_MM;
+const toPt = (px: number) => px / PX_PER_PT;
+const fromPt = (pt: number) => pt * PX_PER_PT;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * Number field that keeps the user's draft while typing (e.g. "12," or "12.")
+ * and only reports valid numbers. Accepts both decimal comma and point.
+ */
+const NumberInput: React.FC<{
+  value: number | undefined;
+  onChange: (v: number) => void;
+  min?: number;
+  step?: number;
+}> = ({ value, onChange, min, step = 0.5 }) => {
+  const display = value === undefined ? '' : String(round1(value)).replace('.', ',');
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const commit = (text: string) => {
+    const n = Number(text.replace(',', '.'));
+    if (text.trim() === '' || !Number.isFinite(n)) return;
+    onChange(min !== undefined ? Math.max(min, n) : n);
+  };
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      className={inputClass}
+      value={draft ?? display}
+      onFocus={() => setDraft(display)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        commit(e.target.value);
+      }}
+      onBlur={() => setDraft(null)}
+      onKeyDown={(e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault();
+        const base = value ?? 0;
+        const next = round1(base + (e.key === 'ArrowUp' ? step : -step) * (e.shiftKey ? 10 : 1));
+        const clamped = min !== undefined ? Math.max(min, next) : next;
+        setDraft(String(clamped).replace('.', ','));
+        onChange(clamped);
+      }}
+    />
+  );
+};
+
+const ColorInput: React.FC<{ value: string | undefined; fallback: string; onChange: (v: string) => void }> = ({ value, fallback, onChange }) => (
+  <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-2 py-1">
+    <input
+      type="color"
+      value={value || fallback}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-6 w-6 rounded cursor-pointer border-none bg-transparent p-0"
+    />
+    <span className="text-xs text-gray-600 font-mono">{value || fallback}</span>
+  </div>
+);
+
+export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({ element, onUpdate, onDelete, onDuplicate }) => {
+  const [openVariableGroup, setOpenVariableGroup] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!element) {
     return (
-      <div className="w-80 bg-white border-l border-gray-200 p-8 flex flex-col items-center justify-center text-gray-400 no-print">
-        <div className="w-16 h-16 bg-gray-50 rounded-2xl flex items-center justify-center mb-4">
-            <Type size={32} className="opacity-20 text-black" />
-        </div>
-        <p className="text-center font-medium">Select an element to edit</p>
+      <div className="h-full p-8 flex flex-col items-center justify-center text-center text-gray-400 no-print">
+        <MousePointerClick size={32} className="mb-3 opacity-40" />
+        <p className="font-medium text-gray-500">Kein Element ausgewählt</p>
+        <p className="text-xs mt-1">Klicke ein Element auf der Seite an oder füge links ein neues hinzu.</p>
       </div>
     );
   }
 
-  const handleStyleChange = (key: string, value: any) => {
-    onUpdate(element.id, {
-      style: {
-        ...element.style,
-        [key]: value
-      }
+  const handleStyleChange = (key: keyof InvoiceElement['style'], value: unknown) => {
+    onUpdate(element.id, { style: { ...element.style, [key]: value } });
+  };
+
+  /** Insert at the cursor position of the content field (falls back to appending). */
+  const insertVariable = (variableKey: string) => {
+    const placeholder = `{{${variableKey}}}`;
+    const content = element.content || '';
+    const ta = textareaRef.current;
+    const start = ta ? ta.selectionStart : content.length;
+    const end = ta ? ta.selectionEnd : content.length;
+    const next = content.slice(0, start) + placeholder + content.slice(end);
+    onUpdate(element.id, { content: next });
+    requestAnimationFrame(() => {
+      if (!textareaRef.current) return;
+      const pos = start + placeholder.length;
+      textareaRef.current.focus();
+      textareaRef.current.setSelectionRange(pos, pos);
     });
   };
 
-  const insertVariable = (variableKey: string) => {
-      const placeholder = `{{${variableKey}}}`;
-      // Simple append for now. A real cursor insert requires a ref to the textarea
-      onUpdate(element.id, { content: (element.content || '') + placeholder });
+  const handleImageFile = (file: File | undefined) => {
+    setImageError(null);
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setImageError('Bitte eine Bilddatei wählen (PNG, JPG, SVG).');
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setImageError('Bild ist größer als 1 MB – bitte verkleinern.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const src = String(reader.result);
+      const img = new Image();
+      img.onload = () => {
+        // Keep the current width and derive the height from the aspect ratio.
+        const width = element.style.width || 200;
+        const height = Math.round((width * img.naturalHeight) / Math.max(1, img.naturalWidth));
+        onUpdate(element.id, { src, style: { ...element.style, width, height } });
+      };
+      img.onerror = () => onUpdate(element.id, { src });
+      img.src = src;
+    };
+    reader.readAsDataURL(file);
   };
 
-  // --- Table Column Logic ---
-  const handleUpdateColumn = (index: number, field: keyof TableColumn, value: any) => {
-      if (!element.tableData?.columns) return;
-      const newColumns = [...element.tableData.columns];
-      newColumns[index] = { ...newColumns[index], [field]: value };
-      onUpdate(element.id, {
-          tableData: {
-              ...element.tableData,
-              columns: newColumns
-          }
-      });
+  // --- Table columns ---
+  const handleUpdateColumn = <K extends keyof TableColumn>(index: number, field: K, value: TableColumn[K]) => {
+    if (!element.tableData?.columns) return;
+    const newColumns = [...element.tableData.columns];
+    newColumns[index] = { ...newColumns[index]!, [field]: value };
+    onUpdate(element.id, { tableData: { ...element.tableData, columns: newColumns } });
   };
 
-  const totalColumnWidth = element.tableData?.columns
-    ?.filter(c => c.visible)
-    .reduce((acc, c) => acc + (c.width || 0), 0) || 0;
-
+  const totalColumnWidth =
+    element.tableData?.columns?.filter((c) => c.visible).reduce((acc, c) => acc + (c.width || 0), 0) || 0;
   const containerWidth = element.style.width || 0;
   const isOverflowing = totalColumnWidth > containerWidth;
 
+  const fitColumnsToWidth = () => {
+    if (!element.tableData || totalColumnWidth === 0) return;
+    const factor = containerWidth / totalColumnWidth;
+    onUpdate(element.id, {
+      tableData: {
+        ...element.tableData,
+        columns: element.tableData.columns.map((c) => (c.visible ? { ...c, width: Math.floor(c.width * factor) } : c)),
+      },
+    });
+  };
+
+  const hasHeight =
+    element.type === ElementType.IMAGE ||
+    element.type === ElementType.BOX ||
+    element.type === ElementType.TEXT;
 
   return (
-    <div className="w-80 bg-white border-l border-gray-200 p-6 flex flex-col gap-6 overflow-y-auto no-print h-full shadow-[-10px_0_30px_-15px_rgba(0,0,0,0.05)]">
-      <div>
-        <h3 className="font-bold text-xl mb-1 text-black">Eigenschaften</h3>
-        <span className="inline-block bg-accent px-2 py-1 rounded text-[10px] font-bold tracking-widest uppercase text-black">
-            {element.type}
-        </span>
+    <div className="h-full flex flex-col no-print">
+      <div className="px-5 pt-5 pb-3 border-b border-gray-100">
+        <p className="text-sm font-bold text-black truncate">{getElementDisplayName(element)}</p>
+        <p className="text-[11px] text-gray-400">
+          {{ TEXT: 'Text', IMAGE: 'Bild', BOX: 'Fläche', TABLE: 'Tabelle', LINE: 'Linie', QRCODE: 'GiroCode (nicht mehr unterstützt – bitte löschen)' }[element.type] ?? element.type}
+        </p>
       </div>
 
-      {/* Content Editor */}
-      {element.type === ElementType.TEXT && (
-        <div className="flex flex-col gap-2 animate-enter">
-          <label className="text-xs font-bold text-gray-500 uppercase tracking-wide">Inhalt</label>
-          <textarea
-            className="w-full border border-gray-200 bg-gray-50 rounded-xl p-3 text-sm focus:ring-2 focus:ring-accent focus:border-transparent outline-none min-h-[100px] text-gray-800 resize-none transition-shadow font-mono"
-            value={element.content}
-            onChange={(e) => onUpdate(element.id, { content: e.target.value })}
-            placeholder="Text eingeben..."
-          />
-          
-          {/* Variable Injection */}
-          <div className="border border-gray-100 rounded-xl bg-gray-50 overflow-hidden">
-               <div className="p-2 border-b border-gray-200 bg-gray-100 flex items-center gap-2 text-xs font-bold text-gray-600">
-                   <Database size={12} />
-                   Dynamische Daten einfügen
-               </div>
-               <div className="p-2 space-y-1">
-                   {VARIABLE_GROUPS.map((group, idx) => (
-                       <div key={group.title} className="rounded-lg bg-white border border-gray-200 overflow-hidden animate-enter" style={{ animationDelay: `${idx * 30}ms` }}>
-                           <button 
-                                onClick={() => setOpenVariableGroup(openVariableGroup === group.title ? null : group.title)}
-                                className="w-full flex items-center justify-between p-2 text-left hover:bg-gray-50 transition-colors"
-                           >
-                               <span className="text-[10px] font-bold uppercase">{group.title}</span>
-                               {openVariableGroup === group.title ? <ChevronDown size={12} className="text-gray-400"/> : <ChevronRight size={12} className="text-gray-400"/>}
-                           </button>
-                           {openVariableGroup === group.title && (
-                               <div className="p-2 bg-gray-50 grid grid-cols-1 gap-1 border-t border-gray-100">
-                                   {group.variables.map(v => (
-                                       <button
-                                            key={v.key}
-                                            onClick={() => insertVariable(v.key)}
-                                            className="text-left px-2 py-1.5 rounded hover:bg-indigo-50 hover:text-indigo-600 text-xs font-medium text-gray-600 flex items-center justify-between group/item"
-                                            title={v.description}
-                                       >
-                                           <span>{v.label}</span>
-                                           <span className="text-[9px] opacity-0 group-hover/item:opacity-100 text-indigo-400">+ Einfügen</span>
-                                       </button>
-                                   ))}
-                               </div>
-                           )}
-                       </div>
-                   ))}
-               </div>
-          </div>
-        </div>
-      )}
-
-      {/* Table Column Configuration */}
-      {element.type === ElementType.TABLE && element.tableData?.columns && (
-          <div className="space-y-4 animate-enter">
-              <div className="flex justify-between items-center border-b pb-2">
-                  <label className="text-xs font-bold text-gray-500 uppercase tracking-wide">Spaltenkonfiguration</label>
-                  <Columns size={14} className="text-gray-400" />
-              </div>
-              
-              {/* Width Warning */}
-              <div className={`text-[10px] font-bold p-2 rounded flex items-center gap-2 ${isOverflowing ? 'bg-error-bg text-error' : 'bg-gray-50 text-gray-500'}`}>
-                   {isOverflowing && <AlertTriangle size={12} />}
-                   <span>Summe: {Math.round(totalColumnWidth)}px / {containerWidth}px</span>
-              </div>
-
-              <div className="space-y-3">
-                  {element.tableData.columns.map((col, idx) => (
-                      <div key={idx} className={`p-3 rounded-lg border transition-all animate-enter ${col.visible ? 'bg-white border-gray-200' : 'bg-gray-50 border-transparent opacity-60'}`} style={{ animationDelay: `${idx * 30}ms` }}>
-                          <div className="flex items-center justify-between mb-2">
-                              <input 
-                                  type="text" 
-                                  value={col.label} 
-                                  onChange={(e) => handleUpdateColumn(idx, 'label', e.target.value)}
-                                  className="text-xs font-bold bg-transparent outline-none border-b border-transparent focus:border-accent w-24"
-                              />
-                              <button 
-                                onClick={() => handleUpdateColumn(idx, 'visible', !col.visible)}
-                                className={`p-1 rounded hover:bg-gray-200 ${col.visible ? 'text-black' : 'text-gray-400'}`}
-                              >
-                                  {col.visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                              </button>
-                          </div>
-                          
-                          {col.visible && (
-                            <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                    <label className="text-[9px] text-gray-400 uppercase font-bold">Breite</label>
-                                    <div className="relative">
-                                        <input 
-                                            type="number" 
-                                            value={col.width}
-                                            onChange={(e) => handleUpdateColumn(idx, 'width', Number(e.target.value))}
-                                            className="w-full bg-gray-50 rounded-lg p-1 text-xs outline-none focus:ring-1 focus:ring-accent"
-                                        />
-                                        <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[9px] text-gray-400">px</span>
-                                    </div>
-                                </div>
-                                <div>
-                                    <label className="text-[9px] text-gray-400 uppercase font-bold">Ausr.</label>
-                                    <div className="flex bg-gray-50 rounded p-0.5">
-                                        {(['left', 'center', 'right'] as const).map(align => (
-                                            <button 
-                                                key={align}
-                                                onClick={() => handleUpdateColumn(idx, 'align', align)}
-                                                className={`flex-1 flex justify-center py-1 rounded ${col.align === align ? 'bg-white shadow text-black' : 'text-gray-400'}`}
-                                            >
-                                                {align === 'left' && <AlignLeft size={10} />}
-                                                {align === 'center' && <AlignCenter size={10} />}
-                                                {align === 'right' && <AlignRight size={10} />}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            </div>
-                          )}
+      <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        {/* Text content */}
+        {element.type === ElementType.TEXT && (
+          <Section title="Inhalt">
+            <textarea
+              ref={textareaRef}
+              className={`${inputClass} min-h-[110px] resize-y font-mono text-xs leading-relaxed`}
+              value={element.content ?? ''}
+              onChange={(e) => onUpdate(element.id, { content: e.target.value })}
+              placeholder="Text eingeben…"
+            />
+            <div className="border border-gray-200 rounded-lg overflow-hidden">
+              <p className="px-3 py-2 text-[11px] text-gray-500 bg-gray-50 border-b border-gray-200">
+                Platzhalter an der Cursorposition einfügen
+              </p>
+              {VARIABLE_GROUPS.map((group) => {
+                const open = openVariableGroup === group.title;
+                return (
+                  <div key={group.title} className="border-b border-gray-100 last:border-b-0">
+                    <button
+                      onClick={() => setOpenVariableGroup(open ? null : group.title)}
+                      className="w-full flex items-center justify-between px-3 py-2 text-left text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                    >
+                      {group.title}
+                      {open ? <ChevronDown size={12} className="text-gray-400" /> : <ChevronRight size={12} className="text-gray-400" />}
+                    </button>
+                    {open && (
+                      <div className="px-2 pb-2 flex flex-wrap gap-1">
+                        {group.variables.map((v) => (
+                          <button
+                            key={v.key}
+                            // Keep the textarea's selection when clicking a chip.
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => insertVariable(v.key)}
+                            className="px-2 py-1 rounded-md bg-gray-100 hover:bg-accent text-[11px] font-medium text-gray-700 hover:text-black transition-colors"
+                            title={`${v.description} – {{${v.key}}}`}
+                          >
+                            {v.label}
+                          </button>
+                        ))}
                       </div>
-                  ))}
-              </div>
-          </div>
-      )}
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        )}
 
-      {/* QR Code Specifics */}
-      {element.type === ElementType.QRCODE && (
-          <div className="flex flex-col gap-4">
-               <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block border-b pb-2">GiroCode Daten</label>
-               <div>
-                   <label className="text-[10px] text-gray-400 font-medium mb-1 block">IBAN</label>
-                   <input
-                       type="text"
-                       className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                       placeholder="DE12..."
-                       value={element.qrData?.iban || ''}
-                       onChange={(e) => onUpdate(element.id, { qrData: { ...element.qrData!, iban: e.target.value } })}
-                   />
-               </div>
-               <div>
-                   <label className="text-[10px] text-gray-400 font-medium mb-1 block">BIC</label>
-                   <input
-                       type="text"
-                       className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                       value={element.qrData?.bic || ''}
-                       onChange={(e) => onUpdate(element.id, { qrData: { ...element.qrData!, bic: e.target.value } })}
-                   />
-               </div>
-          </div>
-      )}
-
-      {/* Position */}
-      <div className="space-y-4">
-        <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block border-b pb-2">Layout</label>
-        <div className="grid grid-cols-2 gap-3">
-            <div>
-            <label className="text-[10px] text-gray-400 font-medium mb-1 block">X Position</label>
+        {/* Image */}
+        {element.type === ElementType.IMAGE && (
+          <Section title="Bild">
             <input
-                type="number"
-                className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                value={Math.round(element.x)}
-                onChange={(e) => onUpdate(element.id, { x: Number(e.target.value) })}
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/svg+xml,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                handleImageFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
             />
-            </div>
-            <div>
-            <label className="text-[10px] text-gray-400 font-medium mb-1 block">Y Position</label>
-            <input
-                type="number"
-                className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                value={Math.round(element.y)}
-                onChange={(e) => onUpdate(element.id, { y: Number(e.target.value) })}
-            />
-            </div>
-            <div>
-            <label className="text-[10px] text-gray-400 font-medium mb-1 block">Breite</label>
-            <input
-                type="number"
-                className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                value={element.style.width || ''}
-                onChange={(e) => handleStyleChange('width', Number(e.target.value))}
-            />
-            </div>
-            {(element.type === ElementType.IMAGE || element.type === ElementType.BOX) && (
-                <div>
-                <label className="text-[10px] text-gray-400 font-medium mb-1 block">Höhe</label>
-                <input
-                type="number"
-                className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                value={element.style.height || ''}
-                onChange={(e) => handleStyleChange('height', Number(e.target.value))}
-                />
-            </div>
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2 border border-dashed border-gray-300 rounded-lg py-3 text-xs font-bold text-gray-600 hover:border-black hover:text-black transition-colors"
+            >
+              <Upload size={14} />
+              {element.src ? 'Anderes Bild wählen' : 'Bild hochladen'}
+            </button>
+            {imageError && <p className="text-[11px] text-error">{imageError}</p>}
+            {element.src && (
+              <button onClick={() => onUpdate(element.id, { src: undefined })} className="text-[11px] text-gray-500 hover:text-error">
+                Bild entfernen
+              </button>
             )}
-        </div>
+          </Section>
+        )}
+
+        {/* Table columns */}
+        {element.type === ElementType.TABLE && element.tableData?.columns && (
+          <Section title="Spalten">
+            <div
+              className={`text-[11px] font-medium px-2.5 py-2 rounded-lg flex items-center gap-2 ${
+                isOverflowing ? 'bg-error-bg text-error' : 'bg-gray-50 text-gray-500'
+              }`}
+            >
+              {isOverflowing && <AlertTriangle size={12} />}
+              <span className="flex-1">
+                Spaltenbreite {round1(toMm(totalColumnWidth)).toLocaleString('de-DE')} / {round1(toMm(containerWidth)).toLocaleString('de-DE')} mm
+              </span>
+              {Math.abs(totalColumnWidth - containerWidth) > 1 && (
+                <button onClick={fitColumnsToWidth} className="font-bold underline underline-offset-2">
+                  Anpassen
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {element.tableData.columns.map((col, idx) => (
+                <div key={col.id ?? idx} className={`p-2.5 rounded-lg border ${col.visible ? 'border-gray-200' : 'border-dashed border-gray-200 opacity-60'}`}>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={col.label}
+                      onChange={(e) => handleUpdateColumn(idx, 'label', e.target.value)}
+                      className="flex-1 min-w-0 text-xs font-bold bg-transparent outline-none border-b border-transparent focus:border-accent"
+                      aria-label="Spaltentitel"
+                    />
+                    <button
+                      onClick={() => handleUpdateColumn(idx, 'visible', !col.visible)}
+                      className="p-1 rounded hover:bg-gray-100 text-gray-500"
+                      title={col.visible ? 'Spalte ausblenden' : 'Spalte einblenden'}
+                    >
+                      {col.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                    </button>
+                  </div>
+                  {col.visible && (
+                    <div className="grid grid-cols-2 gap-2 mt-2">
+                      <NumberInput value={toMm(col.width)} min={3} onChange={(v) => handleUpdateColumn(idx, 'width', fromMm(v))} />
+                      <div className="flex bg-gray-100 rounded-lg p-0.5">
+                        {(['left', 'center', 'right'] as const).map((align) => (
+                          <button
+                            key={align}
+                            onClick={() => handleUpdateColumn(idx, 'align', align)}
+                            className={`flex-1 flex justify-center items-center rounded-md ${col.align === align ? 'bg-white shadow-sm text-black' : 'text-gray-400'}`}
+                            title={{ left: 'Links', center: 'Zentriert', right: 'Rechts' }[align]}
+                          >
+                            {align === 'left' && <AlignLeft size={12} />}
+                            {align === 'center' && <AlignCenter size={12} />}
+                            {align === 'right' && <AlignRight size={12} />}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </Section>
+        )}
+
+        {/* Position & size */}
+        <Section title="Position & Größe">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Von links" unit="mm">
+              <NumberInput value={toMm(element.x)} onChange={(v) => onUpdate(element.id, { x: fromMm(v) })} />
+            </Field>
+            <Field label="Von oben" unit="mm">
+              <NumberInput value={toMm(element.y)} onChange={(v) => onUpdate(element.id, { y: fromMm(v) })} />
+            </Field>
+            <Field label="Breite" unit="mm">
+              <NumberInput
+                value={element.style.width === undefined ? undefined : toMm(element.style.width)}
+                min={1}
+                onChange={(v) => handleStyleChange('width', fromMm(v))}
+              />
+            </Field>
+            {hasHeight && (
+              <Field label="Höhe" unit="mm">
+                <NumberInput
+                  value={element.style.height === undefined ? undefined : toMm(element.style.height)}
+                  min={1}
+                  onChange={(v) => handleStyleChange('height', fromMm(v))}
+                />
+              </Field>
+            )}
+            {element.type === ElementType.LINE && (
+              <Field label="Stärke" unit="mm">
+                <NumberInput
+                  value={toMm(element.style.height ?? 1)}
+                  min={0.1}
+                  step={0.1}
+                  onChange={(v) => handleStyleChange('height', fromMm(v))}
+                />
+              </Field>
+            )}
+          </div>
+        </Section>
+
+        {/* Typography */}
+        {(element.type === ElementType.TEXT || element.type === ElementType.TABLE) && (
+          <Section title="Schrift">
+            <Field label="Schriftart">
+              <select
+                value={element.style.fontFamily || 'Inter, sans-serif'}
+                onChange={(e) => handleStyleChange('fontFamily', e.target.value)}
+                className={inputClass}
+              >
+                <option value="Inter, sans-serif">Inter</option>
+                <option value="Arial, sans-serif">Arial</option>
+                <option value="Times New Roman, serif">Times New Roman</option>
+                <option value="Courier New, monospace">Courier New</option>
+              </select>
+            </Field>
+            <div className="grid grid-cols-[1fr_5rem] gap-3">
+              <Field label="Farbe">
+                <ColorInput value={element.style.color} fallback="#000000" onChange={(v) => handleStyleChange('color', v)} />
+              </Field>
+              <Field label="Größe" unit="pt">
+                <NumberInput
+                  value={toPt(element.style.fontSize ?? 12)}
+                  min={4}
+                  onChange={(v) => handleStyleChange('fontSize', fromPt(v))}
+                />
+              </Field>
+            </div>
+            <div className="flex bg-gray-100 rounded-lg p-1 gap-1">
+              {(['left', 'center', 'right'] as const).map((align) => {
+                const Icon = { left: AlignLeft, center: AlignCenter, right: AlignRight }[align];
+                return (
+                  <button
+                    key={align}
+                    onClick={() => handleStyleChange('textAlign', align)}
+                    title={{ left: 'Linksbündig', center: 'Zentriert', right: 'Rechtsbündig' }[align]}
+                    className={`flex-1 py-1.5 rounded-md flex justify-center ${
+                      (element.style.textAlign ?? 'left') === align ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'
+                    }`}
+                  >
+                    <Icon size={16} />
+                  </button>
+                );
+              })}
+              <div className="w-px bg-gray-300 mx-1 my-1" />
+              <button
+                onClick={() => handleStyleChange('fontWeight', element.style.fontWeight === 'bold' ? 'normal' : 'bold')}
+                title="Fett"
+                className={`flex-1 py-1.5 rounded-md flex justify-center ${
+                  element.style.fontWeight === 'bold' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'
+                }`}
+              >
+                <Bold size={16} />
+              </button>
+            </div>
+          </Section>
+        )}
+
+        {/* Fill colour */}
+        {(element.type === ElementType.BOX || element.type === ElementType.LINE || element.type === ElementType.TEXT) && (
+          <Section title={element.type === ElementType.TEXT ? 'Hintergrund' : 'Farbe'}>
+            <div className="flex items-center gap-2">
+              <div className="flex-1">
+                <ColorInput
+                  value={element.style.backgroundColor}
+                  fallback={element.type === ElementType.TEXT ? '#ffffff' : '#000000'}
+                  onChange={(v) => handleStyleChange('backgroundColor', v)}
+                />
+              </div>
+              {element.type === ElementType.TEXT && element.style.backgroundColor && (
+                <button onClick={() => handleStyleChange('backgroundColor', undefined)} className="text-[11px] text-gray-500 hover:text-black">
+                  Entfernen
+                </button>
+              )}
+            </div>
+          </Section>
+        )}
       </div>
 
-      {/* Typography */}
-      {(element.type === ElementType.TEXT || element.type === ElementType.TABLE) && (
-        <div className="space-y-4">
-          <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block border-b pb-2">Typografie</label>
-
-          <div className="flex items-center gap-3">
-            <div className="flex-1">
-                <label className="text-[10px] text-gray-400 font-medium mb-1 block">Farbe</label>
-                <div className="flex items-center gap-2 bg-gray-50 p-1.5 rounded-lg border border-gray-200">
-                    <input
-                    type="color"
-                    value={element.style.color || '#000000'}
-                    onChange={(e) => handleStyleChange('color', e.target.value)}
-                    className="h-6 w-6 rounded cursor-pointer border-none bg-transparent"
-                    />
-                    <span className="text-xs text-gray-600 font-mono">{element.style.color}</span>
-                </div>
-            </div>
-            <div className="w-20">
-                <label className="text-[10px] text-gray-400 font-medium mb-1 block">Größe</label>
-                <input
-                type="number"
-                value={element.style.fontSize || 12}
-                onChange={(e) => handleStyleChange('fontSize', Number(e.target.value))}
-                className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                />
-            </div>
-          </div>
-          
-          <div>
-               <label className="text-[10px] text-gray-400 font-medium mb-1 block">Schriftart</label>
-               <select 
-                   value={element.style.fontFamily || 'Inter, sans-serif'}
-                   onChange={(e) => handleStyleChange('fontFamily', e.target.value)}
-                   className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-               >
-                   <option value="Inter, sans-serif">Inter (Modern)</option>
-                   <option value="Times New Roman, serif">Times (Classic)</option>
-                   <option value="Arial, sans-serif">Arial</option>
-                   <option value="Courier New, monospace">Courier (Mono)</option>
-               </select>
-          </div>
-
-          <div className="flex bg-gray-100 rounded-lg p-1 gap-1 justify-between">
-             <button
-                onClick={() => handleStyleChange('textAlign', 'left')}
-                className={`flex-1 py-1.5 rounded-lg flex justify-center transition-all ${element.style.textAlign === 'left' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:bg-gray-200'}`}
-             >
-               <AlignLeft size={16} />
-             </button>
-             <button
-                onClick={() => handleStyleChange('textAlign', 'center')}
-                className={`flex-1 py-1.5 rounded-lg flex justify-center transition-all ${element.style.textAlign === 'center' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:bg-gray-200'}`}
-             >
-               <AlignCenter size={16} />
-             </button>
-             <button
-                onClick={() => handleStyleChange('textAlign', 'right')}
-                className={`flex-1 py-1.5 rounded-lg flex justify-center transition-all ${element.style.textAlign === 'right' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:bg-gray-200'}`}
-             >
-               <AlignRight size={16} />
-             </button>
-             <div className="w-px bg-gray-300 mx-1 my-1"></div>
-             <button
-                onClick={() => handleStyleChange('fontWeight', element.style.fontWeight === 'bold' ? 'normal' : 'bold')}
-                className={`flex-1 py-1.5 rounded-lg flex justify-center transition-all ${element.style.fontWeight === 'bold' ? 'bg-black text-accent' : 'text-gray-500 hover:bg-gray-200'}`}
-             >
-               <Bold size={16} />
-             </button>
-          </div>
-        </div>
-      )}
-
-      {/* Specific Element Type Settings */}
-      {element.type === ElementType.LINE && (
-          <div className="space-y-4">
-             <label className="text-xs font-bold text-gray-500 uppercase tracking-wide block border-b pb-2">Linien Einstellungen</label>
-             <div className="grid grid-cols-2 gap-3">
-                 <div>
-                    <label className="text-[10px] text-gray-400 font-medium mb-1 block">Farbe</label>
-                    <input
-                    type="color"
-                    value={element.style.backgroundColor || '#000000'}
-                    onChange={(e) => handleStyleChange('backgroundColor', e.target.value)}
-                    className="h-10 w-full rounded-lg cursor-pointer border border-gray-200"
-                    />
-                 </div>
-                 <div>
-                    <label className="text-[10px] text-gray-400 font-medium mb-1 block">Dicke</label>
-                    <input
-                    type="number"
-                    value={element.style.height || 1}
-                    onChange={(e) => handleStyleChange('height', Number(e.target.value))}
-                    className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2 text-sm focus:ring-2 focus:ring-accent outline-none"
-                    />
-                 </div>
-             </div>
-          </div>
-      )}
-
-      <div className="mt-auto pt-6">
+      <div className="p-4 border-t border-gray-100 grid grid-cols-2 gap-2">
+        {onDuplicate ? (
+          <button
+            onClick={() => onDuplicate(element.id)}
+            className="flex items-center justify-center gap-2 border border-gray-200 hover:border-black py-2 rounded-lg text-xs font-bold text-gray-700 transition-colors"
+            title="Duplizieren (Strg+D)"
+          >
+            <Copy size={14} />
+            Duplizieren
+          </button>
+        ) : (
+          <span />
+        )}
         <button
           onClick={() => onDelete(element.id)}
-          className="w-full flex items-center justify-center gap-2 text-error border border-error/30 bg-error-bg hover:bg-error-bg/80 p-3 rounded-xl transition-colors font-medium text-sm"
+          className="flex items-center justify-center gap-2 text-error border border-error-border hover:bg-error-bg py-2 rounded-lg text-xs font-bold transition-colors"
+          title="Löschen (Entf)"
         >
-          <Trash2 size={16} />
-          Element löschen
+          <Trash2 size={14} />
+          Löschen
         </button>
       </div>
     </div>

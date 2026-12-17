@@ -1,6 +1,6 @@
 import React from 'react';
 import { InvoiceElement, ElementType } from '../types';
-import { ArrowUp, ArrowDown, ChevronUp, ChevronDown, Layers, Type, Image as ImageIcon, Box, Table, Minus, Trash2 } from 'lucide-react';
+import { ChevronUp, ChevronDown, ChevronsUp, ChevronsDown, Type, Image as ImageIcon, Box, Table, Minus, QrCode, Trash2 } from 'lucide-react';
 
 interface LayersPanelProps {
   elements: InvoiceElement[];
@@ -10,115 +10,125 @@ interface LayersPanelProps {
   onDelete: (id: string) => void;
 }
 
-const getIcon = (type: ElementType | 'TEXT' | 'IMAGE' | 'BOX' | 'TABLE' | 'LINE' | 'QRCODE') => {
-  switch (type) {
-    case ElementType.TEXT:
-    case 'TEXT': return <Type size={14} />;
-    case ElementType.IMAGE:
-    case 'IMAGE': return <ImageIcon size={14} />;
-    case ElementType.BOX:
-    case 'BOX': return <Box size={14} />;
-    case ElementType.TABLE:
-    case 'TABLE': return <Table size={14} />;
-    case ElementType.LINE:
-    case 'LINE': return <Minus size={14} />;
-    default: return <Box size={14} />;
-  }
+const ICONS: Record<string, React.ComponentType<{ size?: number }>> = {
+  [ElementType.TEXT]: Type,
+  [ElementType.IMAGE]: ImageIcon,
+  [ElementType.BOX]: Box,
+  [ElementType.TABLE]: Table,
+  [ElementType.LINE]: Minus,
+  [ElementType.QRCODE]: QrCode,
 };
 
-const getPreviewText = (el: InvoiceElement) => {
-    if (el.label) return el.label;
-    if (el.type === ElementType.TEXT && el.content) {
-        return el.content.substring(0, 20) + (el.content.length > 20 ? '...' : '');
-    }
-    return el.type;
+const TYPE_NAMES: Record<string, string> = {
+  [ElementType.TEXT]: 'Text',
+  [ElementType.IMAGE]: 'Bild',
+  [ElementType.BOX]: 'Fläche',
+  [ElementType.TABLE]: 'Tabelle',
+  [ElementType.LINE]: 'Linie',
+  [ElementType.QRCODE]: 'GiroCode',
+};
+
+/** Human-readable names for the labelled blocks of the default templates. */
+const LABEL_NAMES: Record<string, string> = {
+  sender_company: 'Absender',
+  sender_line: 'Absenderzeile',
+  recipient_block: 'Empfänger',
+  invoice_meta: 'Dokumentdaten',
+  invoice_title: 'Titel',
+  intro_text: 'Einleitung',
+  items_table: 'Positionen',
+  totals_block: 'Summen',
+  payment_terms: 'Zahlungsbedingungen',
+  footer_company: 'Fußzeile Firma',
+  footer_contact: 'Fußzeile Kontakt',
+  footer_bank: 'Fußzeile Bank',
+};
+
+export const getElementDisplayName = (el: InvoiceElement) => {
+  if (el.label) return LABEL_NAMES[el.label] ?? el.label;
+  if (el.type === ElementType.TEXT && el.content) {
+    const firstLine = el.content.split('\n')[0] ?? '';
+    return firstLine.length > 28 ? `${firstLine.slice(0, 28)}…` : firstLine;
+  }
+  return TYPE_NAMES[el.type] ?? el.type;
 };
 
 export const LayersPanel: React.FC<LayersPanelProps> = ({ elements, selectedId, onSelect, onReorder, onDelete }) => {
-  // Sort elements by zIndex descending for the list (Visual top = Logical Front)
+  // Topmost element first, like in common design tools.
   const sortedElements = [...elements].sort((a, b) => b.zIndex - a.zIndex);
 
+  const actionBtn = (active: boolean) =>
+    `p-1 rounded ${active ? 'text-gray-600 hover:bg-gray-200' : 'text-gray-400 hover:bg-gray-100 hover:text-black'}`;
+
   return (
-    <div className="w-80 bg-white border-l border-gray-200 flex flex-col h-full shadow-[-10px_0_30px_-15px_rgba(0,0,0,0.05)] no-print">
-      <div className="p-6 border-b border-gray-100 flex items-center gap-2">
-        <Layers size={20} className="text-accent fill-black" />
-        <h3 className="font-bold text-xl text-black">Ebenen</h3>
-      </div>
+    <div className="flex flex-col h-full no-print">
+      <div className="flex-1 overflow-y-auto p-3 space-y-1">
+        {sortedElements.map((el, idx) => {
+          const Icon = ICONS[el.type] ?? Box;
+          const selected = selectedId === el.id;
+          return (
+            <div
+              key={el.id}
+              onClick={() => onSelect(el.id)}
+              className={`group flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition-colors ${
+                selected ? 'bg-accent/30 ring-1 ring-black/10' : 'hover:bg-gray-50'
+              }`}
+            >
+              <span className="p-1.5 rounded-md bg-gray-100 text-gray-500">
+                <Icon size={14} />
+              </span>
+              <span className="flex-1 min-w-0 text-xs font-medium text-gray-800 truncate">{getElementDisplayName(el)}</span>
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-2">
-        {sortedElements.map((el, idx) => (
-          <div
-            key={el.id}
-            onClick={() => onSelect(el.id)}
-            className={`group flex items-center justify-between p-3 rounded-xl border transition-all cursor-pointer animate-enter ${
-              selectedId === el.id
-                ? 'bg-black border-black text-white shadow-lg'
-                : 'bg-white border-gray-100 hover:border-gray-300 text-gray-700 hover:shadow-sm'
-            }`}
-            style={{ animationDelay: `${idx * 30}ms` }}
-          >
-            <div className="flex items-center gap-3 overflow-hidden">
-                <div className={`p-2 rounded-lg ${selectedId === el.id ? 'bg-[#333] text-accent' : 'bg-gray-50 text-gray-500'}`}>
-                    {getIcon(el.type)}
-                </div>
-                <div className="flex flex-col min-w-0">
-                    <span className="text-xs font-bold truncate">{getPreviewText(el)}</span>
-                    <span className="text-[10px] opacity-60 font-mono">z: {el.zIndex}</span>
-                </div>
-            </div>
-
-            <div className={`flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity ${selectedId === el.id ? 'opacity-100' : ''}`}>
-                <div className="flex flex-col gap-0.5">
-                    <button
-                        onClick={(e) => { e.stopPropagation(); onReorder(el.id, 'up'); }}
-                        className={`p-1 rounded hover:bg-white/20 ${selectedId === el.id ? 'text-white' : 'text-gray-500 hover:bg-gray-100'}`}
-                        title="Nach vorne"
-                    >
-                        <ChevronUp size={12} />
-                    </button>
-                    <button
-                        onClick={(e) => { e.stopPropagation(); onReorder(el.id, 'down'); }}
-                        className={`p-1 rounded hover:bg-white/20 ${selectedId === el.id ? 'text-white' : 'text-gray-500 hover:bg-gray-100'}`}
-                        title="Nach hinten"
-                    >
-                        <ChevronDown size={12} />
-                    </button>
-                </div>
+              <div className={`flex items-center gap-0.5 transition-opacity ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
                 <button
-                    onClick={(e) => { e.stopPropagation(); onDelete(el.id); }}
-                    className={`p-1.5 rounded ml-1 hover:bg-red-500/20 hover:text-red-500 ${selectedId === el.id ? 'text-gray-400' : 'text-gray-300'}`}
-                    title="Löschen"
+                  onClick={(e) => { e.stopPropagation(); onReorder(el.id, 'up'); }}
+                  disabled={idx === 0}
+                  className={`${actionBtn(selected)} disabled:opacity-30`}
+                  title="Eine Ebene nach vorne"
                 >
-                    <Trash2 size={14} />
+                  <ChevronUp size={14} />
                 </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); onReorder(el.id, 'down'); }}
+                  disabled={idx === sortedElements.length - 1}
+                  className={`${actionBtn(selected)} disabled:opacity-30`}
+                  title="Eine Ebene nach hinten"
+                >
+                  <ChevronDown size={14} />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); onDelete(el.id); }}
+                  className={`${actionBtn(selected)} hover:!text-error`}
+                  title="Löschen"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {sortedElements.length === 0 && (
-            <div className="text-center py-10 text-gray-400 text-sm">
-                Keine Elemente
-            </div>
+          <div className="text-center py-10 text-gray-400 text-sm">Noch keine Elemente</div>
         )}
       </div>
-      
-      {/* Quick Actions for Selected */}
+
       {selectedId && (
-        <div className="p-4 bg-gray-50 border-t border-gray-200 grid grid-cols-2 gap-2 animate-enter">
-            <button 
-                onClick={() => onReorder(selectedId, 'front')}
-                className="flex items-center justify-center gap-2 bg-white border border-gray-200 py-2 rounded-lg text-xs font-bold hover:bg-black hover:text-accent hover:border-black transition-colors"
-            >
-                <ArrowUp size={14} />
-                Ganz nach vorne
-            </button>
-            <button 
-                onClick={() => onReorder(selectedId, 'back')}
-                className="flex items-center justify-center gap-2 bg-white border border-gray-200 py-2 rounded-lg text-xs font-bold hover:bg-black hover:text-accent hover:border-black transition-colors"
-            >
-                <ArrowDown size={14} />
-                Ganz nach hinten
-            </button>
+        <div className="p-3 border-t border-gray-200 grid grid-cols-2 gap-2">
+          <button
+            onClick={() => onReorder(selectedId, 'front')}
+            className="flex items-center justify-center gap-1.5 border border-gray-200 py-2 rounded-lg text-xs font-bold text-gray-700 hover:border-black transition-colors"
+          >
+            <ChevronsUp size={14} />
+            Ganz nach vorne
+          </button>
+          <button
+            onClick={() => onReorder(selectedId, 'back')}
+            className="flex items-center justify-center gap-1.5 border border-gray-200 py-2 rounded-lg text-xs font-bold text-gray-700 hover:border-black transition-colors"
+          >
+            <ChevronsDown size={14} />
+            Ganz nach hinten
+          </button>
         </div>
       )}
     </div>

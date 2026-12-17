@@ -144,18 +144,27 @@ const TemplatesPage: React.FC = () => {
   const navigate = useNavigate();
   return (
     <TemplatesView
-      onOpenEditor={(type) => navigate({ to: `/templates/${type}/editor` })}
+      onOpenEditor={(type, templateId) =>
+        navigate({
+          to: templateId
+            ? `/templates/${type}/editor/${encodeURIComponent(templateId)}`
+            : `/templates/${type}/editor`,
+        })
+      }
     />
   );
 };
 
-const TemplateEditorPage: React.FC<{ templateType: 'invoice' | 'offer' }> = ({
+const TemplateEditorPage: React.FC<{ templateType: 'invoice' | 'offer'; templateId?: string }> = ({
   templateType,
+  templateId,
 }) => {
   const navigate = useNavigate();
   return (
     <InvoiceEditor
+      key={`${templateType}:${templateId ?? 'new'}`}
       templateType={templateType}
+      templateId={templateId}
       onBack={() => navigate({ to: '/templates' })}
     />
   );
@@ -459,6 +468,16 @@ const templateEditorRoute = createRoute({
   },
 });
 
+const templateEditorByIdRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/templates/$type/editor/$templateId',
+  component: () => {
+    const params = templateEditorByIdRoute.useParams();
+    const type = params.type === 'offer' ? 'offer' : 'invoice';
+    return <TemplateEditorPage templateType={type} templateId={params.templateId} />;
+  },
+});
+
 const documentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/documents',
@@ -513,6 +532,7 @@ const routeTree = rootRoute.addChildren([
   financeRoute,
   templatesRoute,
   templateEditorRoute,
+  templateEditorByIdRoute,
   documentsRoute,
   documentsEditRoute,
   recurringRoute,

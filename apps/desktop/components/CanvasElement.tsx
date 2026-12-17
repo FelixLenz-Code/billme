@@ -1,7 +1,7 @@
 
 import React, { useRef, useState, useEffect } from 'react';
 import { InvoiceElement, ElementType, SnapGuide } from '../types';
-import { GripHorizontal, Trash2, QrCode } from 'lucide-react';
+import { GripHorizontal, Trash2 } from 'lucide-react';
 import { A4_WIDTH_PX, A4_HEIGHT_PX, DIN_ZONES } from '../constants';
 import { renderTextWithPlaceholders } from '../utils/placeholders';
 
@@ -29,6 +29,7 @@ export const CanvasElement: React.FC<CanvasElementProps> = ({
   readOnly = false
 }) => {
   const nodeRef = useRef<HTMLDivElement>(null);
+  const inlineRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isInlineEditing, setIsInlineEditing] = useState(false); // For double-click edit
   
@@ -187,10 +188,25 @@ export const CanvasElement: React.FC<CanvasElementProps> = ({
 
   const handleBlur = (e: React.FocusEvent<HTMLDivElement>) => {
       setIsInlineEditing(false);
-      if (onUpdate && e.currentTarget.textContent !== element.content) {
-          onUpdate(element.id, { content: e.currentTarget.textContent || '' });
+      // innerText keeps line breaks (textContent drops them when Enter inserts <div>/<br>).
+      const text = e.currentTarget.innerText.replace(/\n$/, '');
+      if (onUpdate && text !== (element.content ?? '')) {
+          onUpdate(element.id, { content: text });
       }
   };
+
+  // Focus the editable area right away and put the caret at the end.
+  useEffect(() => {
+      if (!isInlineEditing || !inlineRef.current) return;
+      const node = inlineRef.current;
+      node.focus();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+  }, [isInlineEditing]);
 
   const commonStyle: React.CSSProperties = {
     position: 'absolute',
@@ -205,8 +221,10 @@ export const CanvasElement: React.FC<CanvasElementProps> = ({
     backgroundColor: element.style.backgroundColor || 'transparent',
     fontFamily: element.style.fontFamily || 'Inter, sans-serif',
     textDecoration: element.style.textDecoration || 'none',
-    outline: isSelected && !readOnly ? '2px solid var(--color-accent)' : '1px solid transparent',
-    boxShadow: isSelected && !readOnly ? '0 0 0 1px rgba(0,0,0,0.1)' : 'none',
+    // Blue selection frame: the lime accent is nearly invisible on white paper.
+    outline: isSelected && !readOnly ? '2px solid var(--color-info)' : '1px solid transparent',
+    outlineOffset: 1,
+    boxShadow: 'none',
     cursor: readOnly ? 'default' : (isDragging ? 'grabbing' : isInlineEditing ? 'text' : 'pointer'),
     padding: element.type === ElementType.TEXT ? '4px' : '0',
     userSelect: isInlineEditing ? 'text' : 'none',
@@ -220,14 +238,18 @@ export const CanvasElement: React.FC<CanvasElementProps> = ({
         // If readOnly (Preview Mode), content is already replaced by the parent component logic, so renderTextWithPlaceholders will just see normal text
         if (isInlineEditing) {
             return (
-                <div 
+                <div
+                    ref={inlineRef}
                     contentEditable
                     onBlur={handleBlur}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Escape') (e.currentTarget as HTMLDivElement).blur();
+                    }}
                     suppressContentEditableWarning
                     className="w-full h-full outline-none"
                     style={{ whiteSpace: 'pre-wrap', cursor: 'text' }}
                 >
-                    {element.content || 'Neuer Text'}
+                    {element.content ?? ''}
                 </div>
             );
         } else {
@@ -238,11 +260,20 @@ export const CanvasElement: React.FC<CanvasElementProps> = ({
             );
         }
       case ElementType.IMAGE:
+        if (!element.src) {
+          // No network placeholder: templates must work offline and must not leak requests.
+          if (readOnly) return null;
+          return (
+            <div className="w-full h-full flex items-center justify-center border border-dashed border-gray-300 bg-gray-50 text-[11px] text-gray-400 text-center">
+              Bild in den Eigenschaften hochladen
+            </div>
+          );
+        }
         return (
           <img
-            src={element.src || 'https://picsum.photos/200/100'}
-            alt="Element"
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            src={element.src}
+            alt=""
+            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
             draggable={false}
           />
         );
@@ -251,18 +282,12 @@ export const CanvasElement: React.FC<CanvasElementProps> = ({
       case ElementType.LINE:
         return <div style={{ width: '100%', height: '100%', backgroundColor: element.style.backgroundColor || '#000' }} />;
       case ElementType.QRCODE:
+        // GiroCode was only ever a fake pattern; it is no longer offered and
+        // never printed. Old templates show a hint so the element can be removed.
+        if (readOnly) return null;
         return (
-            <div className="w-full h-full bg-white flex flex-col items-center justify-center border-2 border-black relative overflow-hidden">
-                {/* Simulated QR Code Pattern */}
-                <div className="absolute inset-2 grid grid-cols-4 grid-rows-4 gap-1 opacity-80">
-                    <div className="bg-black col-span-2 row-span-2"></div>
-                    <div className="bg-black col-span-1 row-start-1 col-start-4"></div>
-                    <div className="bg-black col-span-1 row-start-4 col-start-1"></div>
-                    <div className="bg-black col-span-2 row-span-2 row-start-3 col-start-3"></div>
-                </div>
-                <div className="z-10 bg-white px-2 py-1 text-[8px] font-bold border border-black">
-                    GIROCODE
-                </div>
+            <div className="w-full h-full flex items-center justify-center border border-dashed border-warning bg-warning-bg text-[10px] text-center text-gray-600 p-1">
+                GiroCode entfernt – bitte löschen
             </div>
         );
       case ElementType.TABLE:
@@ -311,7 +336,7 @@ export const CanvasElement: React.FC<CanvasElementProps> = ({
       style={commonStyle}
       onMouseDown={handleMouseDown}
       onDoubleClick={handleDoubleClick}
-      className="group"
+      className={readOnly || isSelected ? 'group' : 'group hover:!outline-1 hover:!outline-dashed hover:!outline-sky-400'}
     >
       {isSelected && !readOnly && !isInlineEditing && onDelete && (
         <div className="absolute -top-10 left-0 bg-black text-accent rounded-lg flex items-center shadow-xl px-3 py-1.5 space-x-3 no-print z-[9999] transform -translate-x-1">
