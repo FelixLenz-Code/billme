@@ -1,8 +1,9 @@
-name: Release AppImage
+name: Release
 
-# Builds the Billme desktop AppImage whenever a GitHub release is published and
-# attaches it to that release together with latest-linux.yml, which the in-app
-# updater (electron-updater) reads to find new versions.
+# Builds the Billme desktop AppImage and the Windows installer whenever a GitHub
+# release is published and attaches them to that release together with
+# latest-linux.yml / latest.yml, which the in-app updater (electron-updater)
+# reads to find new versions. The two jobs are independent of each other.
 #
 # How to release: GitHub -> Releases -> "Draft a new release" -> new tag like
 # v0.3.0 -> "Publish release". The app version is taken from the tag.
@@ -107,3 +108,78 @@ jobs:
           shopt -s nullglob
           files=(./*.AppImage latest-linux.yml ./*.AppImage.blockmap)
           gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+
+  windows:
+    name: Build Windows installer (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }})
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Derive version from tag
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '$RELEASE_TAG' is not a version like v1.2.3"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.0.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Tests
+        run: pnpm -C apps/desktop test --run
+
+      - name: Set app version from tag
+        run: |
+          cd apps/desktop
+          npm pkg set version="$VERSION"
+
+      - name: Rebuild native modules for Electron
+        run: pnpm -C apps/desktop exec electron-builder install-app-deps
+
+      - name: Build installer
+        run: |
+          pnpm -C apps/desktop build
+          pnpm -C apps/desktop exec electron-builder --config electron-builder.yml --win nsis --x64 --publish never
+
+      - name: Verify packaged native modules
+        run: node apps/desktop/scripts/verify-native-packaging.mjs
+
+      - name: Verify update metadata
+        run: |
+          cd apps/desktop/release
+          ls -la
+          test -f "Billme-Setup-$VERSION.exe" || { echo "::error::installer missing"; exit 1; }
+          grep -q "^version: $VERSION" latest.yml || { echo "::error::latest.yml has wrong version"; cat latest.yml; exit 1; }
+          grep -q "^path: Billme-Setup-$VERSION.exe" latest.yml || { echo "::error::latest.yml points to another file"; cat latest.yml; exit 1; }
+          grep -q "owner: FelixLenz-Code" win-unpacked/resources/app-update.yml || {
+            echo "::error::app-update.yml does not point to FelixLenz-Code/billme"; cat win-unpacked/resources/app-update.yml; exit 1; }
+
+      - name: Attach installer to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd apps/desktop/release
+          gh release upload "$RELEASE_TAG" "Billme-Setup-$VERSION.exe" "Billme-Setup-$VERSION.exe.blockmap" latest.yml --clobber --repo "$GITHUB_REPOSITORY"

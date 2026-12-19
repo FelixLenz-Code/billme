@@ -1,7 +1,7 @@
 # Releasing
 
 Releases of this fork are made by hand on GitHub; GitHub Actions builds the
-Linux AppImage and attaches it to the release. The desktop app's updater reads
+Linux AppImage and the Windows installer and attaches them to the release. The desktop app's updater reads
 the newest release of this repository.
 
 ## Steps
@@ -18,15 +18,26 @@ the newest release of this repository.
    - verifies native modules and the update metadata (`latest-linux.yml`,
      update source `FelixLenz-Code/billme`)
    - attaches `Billme-X.Y.Z.AppImage` and `latest-linux.yml` to the release
+   - a second, independent job does the same on Windows and attaches
+     `Billme-Setup-X.Y.Z.exe` and `latest.yml`
 
-Re-build an existing release: *Actions* → *Release AppImage* → *Run workflow*
+Re-build an existing release: *Actions* → *Release* → *Run workflow*
 with the tag.
+
+## Windows
+
+`.github/workflows/windows.yml` runs for changes on `main`: unit tests and the
+full E2E suite on Windows, exchange of backups and data folders between Linux
+and Windows in both directions, and a test installation of the installer. The
+installer is kept as a workflow artifact (`billme-windows-installer`).
+
+The installer is not code-signed, so Windows SmartScreen shows a warning.
 
 ## Updates in the app
 
-Installed AppImages check the newest release at start and every 4 hours and
+Installed AppImages and Windows installations check the newest release at start and every 4 hours and
 offer the update in the title bar or under *Einstellungen → System → Updates*.
-While a new release has no AppImage yet, the background check stays silent.
+While a new release has no build for the platform yet, the background check stays silent.
 
 ## Release Please
 

@@ -2,7 +2,7 @@
 
 <img src="logos/FullLogo3.svg" alt="Billme Logo" width="320" />
 
-Lokale Desktop-App (Electron + React + SQLite, Linux-AppImage) für **Kundenverwaltung sowie Angebots- und Rechnungserstellung** – mit frei wählbarem, optional verschlüsseltem Datenordner, E-Rechnung (ZUGFeRD/XRechnung) und automatischen Updates aus diesem Repository.
+Lokale Desktop-App (Electron + React + SQLite, für Linux als AppImage und für Windows als Installer) für **Kundenverwaltung sowie Angebots- und Rechnungserstellung** – mit frei wählbarem, optional verschlüsseltem Datenordner, E-Rechnung (ZUGFeRD/XRechnung) und automatischen Updates aus diesem Repository.
 
 > ## ⚠️ Fork-Hinweis
 >
@@ -34,6 +34,8 @@ Lokale Desktop-App (Electron + React + SQLite, Linux-AppImage) für **Kundenverw
 
 ## Installation
 
+### Linux
+
 1. Unter [Releases](https://github.com/FelixLenz-Code/billme/releases) die neueste `Billme-X.Y.Z.AppImage` herunterladen.
 2. Ausführbar machen und starten:
    ```bash
@@ -41,7 +43,19 @@ Lokale Desktop-App (Electron + React + SQLite, Linux-AppImage) für **Kundenverw
    ./Billme-*.AppImage
    ```
    Auf Ubuntu/Kubuntu mit AppArmor-Einschränkung für User-Namespaces ist `--no-sandbox` nötig (AppImageLauncher-Menüeinträge setzen das automatisch).
-3. **Ersteinrichtung**: Der Assistent fragt nach dem Datenordner (oder stellt ein Backup wieder her), bietet die Verschlüsselung an und erfasst anschließend die Firmendaten.
+
+### Windows (10/11, 64 Bit)
+
+1. Unter [Releases](https://github.com/FelixLenz-Code/billme/releases) die neueste `Billme-Setup-X.Y.Z.exe` herunterladen und ausführen.
+2. Der Installer ist nicht signiert. Meldet Windows „Der Computer wurde durch Windows geschützt“: *Weitere Informationen* → *Trotzdem ausführen*.
+
+### Ersteinrichtung
+
+Der Assistent fragt nach dem Datenordner (oder stellt ein Backup wieder her), bietet die Verschlüsselung an und erfasst anschließend die Firmendaten.
+
+### Zwischen Linux und Windows wechseln
+
+Backups sind auf beiden Systemen gleich und lassen sich in beide Richtungen wiederherstellen (Assistent oder *Einstellungen → System*); bei verschlüsselten Backups fragt Billme nach dem Passwort. Ein Backup enthält die Datenbank, aber weder gespeicherte PDFs noch Zugangsdaten (SMTP, WebDAV, Portal). Sollen die PDFs mit, bei beendeter App den ganzen Datenordner kopieren und auf dem anderen Rechner öffnen. Denselben Datenordner nie auf zwei Rechnern gleichzeitig benutzen.
 
 ## Updates
 
@@ -49,7 +63,7 @@ Die App prüft beim Start und alle 4 Stunden auf ein neues Release dieses Reposi
 
 ## Datenschutz & Verschlüsselung
 
-- **Alles liegt lokal** in einem Datenordner: Datenbank, PDFs (`exports/`), Backups (`backups/`), Logs. Der Ort steht in `~/.config/Billme/storage.json`; die Markierungsdatei `.billme-data.json` verhindert, dass Billme auf einem leeren Einhängepunkt (Platte nicht angesteckt, Partition gesperrt) still neu anfängt – stattdessen erscheint ein Dialog.
+- **Alles liegt lokal** in einem Datenordner: Datenbank, PDFs (`exports/`), Backups (`backups/`), Logs. Der Ort steht in `~/.config/Billme/storage.json` (Windows: `%APPDATA%\Billme\storage.json`); die Markierungsdatei `.billme-data.json` verhindert, dass Billme auf einem leeren Einhängepunkt (Platte nicht angesteckt, Partition gesperrt) still neu anfängt – stattdessen erscheint ein Dialog.
 - **Verschlüsselung** (Assistent oder *Einstellungen → System → Verschlüsselung*): Datenbank und Backups SQLCipher-4-kompatibel (AES-256), gespeicherte PDFs mit AES-256-GCM. Das Passwort liegt im System-Schlüsselbund; fehlt es (neuer Rechner, Wiederherstellung), fragt Billme beim Start danach.
 - **PDFs**: „PDF“ speichert eine unverschlüsselte Kopie an einem frei wählbaren Ort (z. B. zum Anhängen an eine Mail), „Drucken / PDF öffnen“ entschlüsselt vorübergehend in einen privaten Ordner im Arbeitsspeicher.
 - **Passwort ändern** jederzeit möglich; ältere Backups lassen sich mit ihrem damaligen Passwort wiederherstellen.
@@ -101,7 +115,7 @@ pnpm dev                 # Desktop-App im Entwicklungsmodus
 ```bash
 pnpm dev                 # Desktop-App (Electron + Renderer)
 pnpm build               # Desktop-Bundles bauen
-pnpm dist                # AppImage lokal bauen
+pnpm dist                # AppImage bzw. Windows-Installer lokal bauen (je nach System)
 pnpm -C apps/desktop test --run
 pnpm -C apps/desktop typecheck
 pnpm test:e2e:smoke      # Desktop-E2E (Playwright + Electron)

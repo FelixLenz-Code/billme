@@ -1,0 +1,168 @@
+name: Windows
+
+# Windows version of the desktop app: tests, exchange of backups and data
+# folders with Linux in both directions, and a test run of the real installer.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'packages/**'
+      - 'tests/e2e/**'
+      - 'playwright.config.mjs'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux-write:
+    name: Linux writes backups
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libsecret-1-0
+      - name: Write backups and data folder
+        env:
+          E2E_FULL: '1'
+          BILLME_XPLAT_WRITE: ${{ github.workspace }}/xplat-linux
+        run: xvfb-run -a pnpm test:e2e crossplatform
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xplat-linux
+          path: xplat-linux
+          include-hidden-files: true
+          if-no-files-found: error
+
+  windows:
+    name: Windows tests and installer
+    needs: linux-write
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Unit tests
+        run: pnpm -C apps/desktop test --run
+
+      - name: Check native modules load in Electron
+        # Also downloads the Electron binary.
+        working-directory: apps/desktop
+        run: ELECTRON_RUN_AS_NODE=1 node_modules/.bin/electron -e "require('better-sqlite3'); require('keytar'); console.log('native modules OK')"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: xplat-linux
+          path: xplat-linux
+
+      - name: Full E2E suite, reading the Linux files and writing Windows files
+        env:
+          E2E_FULL: '1'
+          BILLME_XPLAT_READ: ${{ github.workspace }}/xplat-linux
+          BILLME_XPLAT_WRITE: ${{ github.workspace }}/xplat-windows
+        run: pnpm test:e2e
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xplat-windows
+          path: xplat-windows
+          include-hidden-files: true
+          if-no-files-found: error
+
+      - name: Build installer
+        run: |
+          pnpm -C apps/desktop exec electron-builder install-app-deps
+          pnpm -C apps/desktop build
+          pnpm -C apps/desktop exec electron-builder --config electron-builder.yml --win nsis --x64 --publish never
+          node apps/desktop/scripts/verify-native-packaging.mjs
+          cat apps/desktop/release/latest.yml
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
+          grep -q "^path: Billme-Setup-$VERSION.exe" apps/desktop/release/latest.yml
+
+      - name: Install and start the packaged app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-Item apps/desktop/release/Billme-Setup-*.exe
+          $target = Join-Path $env:RUNNER_TEMP 'BillmeInstalled'
+          Start-Process $setup.FullName -ArgumentList '/S', "/D=$target" -Wait
+          $exe = Join-Path $target 'Billme.exe'
+          if (-not (Test-Path $exe)) { throw "Not installed: $exe" }
+          $app = Start-Process $exe -PassThru
+          $db = Join-Path $env:APPDATA 'Billme\billme.sqlite'
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $db); $i++) { Start-Sleep 1 }
+          Start-Sleep 5
+          Get-ChildItem (Join-Path $env:APPDATA 'Billme\logs') -ErrorAction SilentlyContinue | Get-Content
+          if (-not (Test-Path $db)) { throw 'The installed app did not create its database' }
+          if ($app.HasExited) { throw "The installed app exited with code $($app.ExitCode)" }
+          Stop-Process -Id $app.Id -Force
+          Write-Host 'Installed app starts and opens its database'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: billme-windows-installer
+          path: apps/desktop/release/Billme-Setup-*.exe
+          if-no-files-found: error
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-windows
+          path: playwright-report
+          if-no-files-found: ignore
+
+  linux-read:
+    name: Linux reads Windows backups
+    needs: windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libsecret-1-0
+      - uses: actions/download-artifact@v4
+        with:
+          name: xplat-windows
+          path: xplat-windows
+      - name: Read backups and data folder
+        env:
+          E2E_FULL: '1'
+          BILLME_XPLAT_READ: ${{ github.workspace }}/xplat-windows
+        run: xvfb-run -a pnpm test:e2e crossplatform

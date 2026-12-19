@@ -15,7 +15,7 @@ const makeTmpDir = (prefix) => {
   return dir;
 };
 test.afterEach(() => {
-  for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 const isPlainSqlite = (file) => fs.readFileSync(file).subarray(0, 15).toString('latin1') === 'SQLite format 3';

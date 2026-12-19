@@ -5,7 +5,8 @@ import { app, BrowserWindow } from 'electron';
 import { logger } from '../utils/logger';
 
 // Updates are downloaded from the GitHub releases configured under `publish`
-// in electron-builder.yml (latest-linux.yml + AppImage of the newest release).
+// in electron-builder.yml (latest-linux.yml + AppImage or latest.yml +
+// Windows installer of the newest release).
 
 export const UPDATE_STATUS_CHANNEL = 'updater:status-changed';
 
@@ -55,8 +56,8 @@ const emitStatus = (payload: UpdateStatusPayload) => {
   }
 };
 
-// The release exists but its AppImage is still being built by GitHub Actions,
-// or the release has no Linux build at all.
+// The release exists but its AppImage/installer is still being built by GitHub
+// Actions, or the release has no build for this platform at all.
 const isMissingReleaseAsset = (message: string): boolean =>
   /latest-linux\.yml|latest\.yml|latest-mac\.yml|Cannot find .* in the latest release|HttpError: 404|status code 404/i.test(message);
 
@@ -65,7 +66,7 @@ const isNetworkError = (message: string): boolean =>
 
 const friendlyError = (message: string): string => {
   if (isMissingReleaseAsset(message)) {
-    return 'Für das neueste Release gibt es noch keine AppImage (wird evtl. gerade gebaut). Bitte später erneut prüfen.';
+    return 'Für das neueste Release gibt es noch keinen Download für dieses System (wird evtl. gerade gebaut). Bitte später erneut prüfen.';
   }
   if (isNetworkError(message)) return 'Keine Verbindung zu GitHub. Bitte Internetverbindung prüfen.';
   return message;
@@ -155,7 +156,7 @@ export const checkForUpdateNow = async (): Promise<UpdateStatusPayload> => {
   if (!initialized) {
     return withMeta({
       status: 'error',
-      error: 'Updates gibt es nur in der installierten App (AppImage), nicht im Entwicklungsmodus.',
+      error: 'Updates gibt es nur in der installierten App (AppImage bzw. Windows-Installer), nicht im Entwicklungsmodus.',
     });
   }
   if (currentStatus.status === 'downloading' || currentStatus.status === 'downloaded') {

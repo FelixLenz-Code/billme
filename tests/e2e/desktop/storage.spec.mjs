@@ -17,7 +17,7 @@ const makeTmpDir = (prefix) => {
 };
 
 test.afterEach(() => {
-  for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 const readStorageConfig = (configDir) =>

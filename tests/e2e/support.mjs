@@ -417,7 +417,7 @@ export async function launchDesktopApp(options = {}) {
       // The app may already have exited on its own (data folder moved/restored).
       await launchedApp.close().catch(() => undefined);
       await rendererServer.close();
-      if (ownsUserDataDir) await fs.promises.rm(userDataDir, { recursive: true, force: true });
+      if (ownsUserDataDir) await fs.promises.rm(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     },
   };
 }

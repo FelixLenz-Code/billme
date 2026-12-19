@@ -87,7 +87,8 @@ export const UpdateSettingsCard: React.FC = () => {
 
       {status.supported === false ? (
         <p className="text-xs text-gray-500">
-          Automatische Updates funktionieren nur in der installierten AppImage, nicht im Entwicklungsmodus.
+          Automatische Updates funktionieren nur in der installierten App (AppImage bzw. Windows-Installer), nicht im
+          Entwicklungsmodus.
         </p>
       ) : (
         <div className="flex flex-col sm:flex-row gap-3">

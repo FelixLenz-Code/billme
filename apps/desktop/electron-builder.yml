@@ -2,7 +2,7 @@ appId: com.billme.desktop
 productName: Billme
 
 # Updates come from the releases of this fork (not upstream bl4ckh4nd/billme):
-# the in-app updater reads latest-linux.yml from the newest GitHub release.
+# the in-app updater reads latest-linux.yml / latest.yml (Windows) from the newest GitHub release.
 publish:
   provider: github
   owner: FelixLenz-Code
@@ -40,7 +40,8 @@ asarUnpack:
 win:
   icon: build/icons/icon.ico
   target:
-    - nsis
+    - target: nsis
+      arch: x64
 
 mac:
   icon: build/icons/icon.png
@@ -57,6 +58,9 @@ linux:
     - deb
 
 nsis:
+  # No spaces: GitHub renames assets with spaces, latest.yml would then point to
+  # a file that does not exist.
+  artifactName: ${productName}-Setup-${version}.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
