@@ -111,7 +111,8 @@ jobs:
 
   windows:
     name: Build Windows installer (${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }})
-    runs-on: windows-2025
+    # windows-2025 ships Visual Studio 2026, unknown to the node-gyp in pnpm 10.0.0.
+    runs-on: windows-2022
     timeout-minutes: 60
     defaults:
       run:

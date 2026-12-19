@@ -56,7 +56,8 @@ jobs:
   windows:
     name: Windows tests and installer
     needs: linux-write
-    runs-on: windows-2025
+    # windows-2025 ships Visual Studio 2026, unknown to the node-gyp in pnpm 10.0.0.
+    runs-on: windows-2022
     timeout-minutes: 60
     steps:
       - name: Keep LF line endings
