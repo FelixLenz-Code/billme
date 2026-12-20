@@ -224,6 +224,9 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
   }, [invoices, settings, dash.dueSoonDays]);
 
   const monthlyLimit = getMonthlyLimitState(kpis.monthRevenueNet, dash.monthlyRevenueLimit);
+  // The bar ends just above the limit and grows with the revenue once that is higher.
+  const monthBarMax = Math.max(dash.monthlyRevenueLimit, kpis.monthRevenueNet) * 1.05;
+  const monthBarPct = (value: number) => `${Math.max(0, Math.min(100, (value / monthBarMax) * 100))}%`;
 
   const topCategories = useMemo(() => {
     const now = new Date();
@@ -498,12 +501,11 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
              <div className="flex items-center gap-2">
                  <DashboardSettingsPopover
                    fields={[
-                     { key: 'monthlyRevenueGoal', label: 'Monatsziel (€)', min: 0, step: 1000 },
                      { key: 'monthlyRevenueLimit', label: 'Monatsgrenze (€, 0 = aus)', min: 0, step: 50 },
                      { key: 'topCategoriesLimit', label: 'Top Kategorien (Anzahl)', min: 1, max: 20 },
                    ]}
-                   values={{ monthlyRevenueGoal: dash.monthlyRevenueGoal, monthlyRevenueLimit: dash.monthlyRevenueLimit, topCategoriesLimit: dash.topCategoriesLimit }}
-                   onSave={(v) => saveDashboardSettings({ monthlyRevenueGoal: v.monthlyRevenueGoal, monthlyRevenueLimit: Math.max(0, v.monthlyRevenueLimit ?? 0), topCategoriesLimit: v.topCategoriesLimit })}
+                   values={{ monthlyRevenueLimit: dash.monthlyRevenueLimit, topCategoriesLimit: dash.topCategoriesLimit }}
+                   onSave={(v) => saveDashboardSettings({ monthlyRevenueLimit: Math.max(0, v.monthlyRevenueLimit ?? 0), topCategoriesLimit: v.topCategoriesLimit })}
                  ><span /></DashboardSettingsPopover>
                  <div className="p-3 bg-gray-50 rounded-2xl">
                      <Euro size={24} className="text-black" />
@@ -516,18 +518,19 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
               <p className="text-xs text-gray-400 font-bold uppercase tracking-wider mt-2">
                 Gestellte Rechnungen: {kpis.monthIssuedCount}
               </p>
-              <div className="w-full bg-gray-100 h-3 rounded-full overflow-hidden mt-4">
+              {monthlyLimit && (
+                <div className="relative w-full bg-gray-100 h-3 rounded-full mt-4">
                   <div
-                    className="bg-black h-full rounded-full relative"
-                    style={{ width: `${Math.min(100, (kpis.monthRevenueNet / dash.monthlyRevenueGoal) * 100)}%` }}
-                  >
-                      <div className="absolute right-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-white/50 rounded-full"></div>
-                  </div>
-              </div>
-              <div className="flex justify-between mt-2 text-xs font-bold text-gray-400">
-                  <span>0 €</span>
-                  <span>Ziel: {formatCurrency(dash.monthlyRevenueGoal)}</span>
-              </div>
+                    className={`absolute inset-y-0 left-0 rounded-full ${monthlyLimit.reached ? 'bg-error' : 'bg-black'}`}
+                    style={{ width: monthBarPct(kpis.monthRevenueNet) }}
+                  />
+                  <div
+                    className="absolute -top-1 h-5 w-0.5 bg-gray-500"
+                    style={{ left: monthBarPct(monthlyLimit.limit) }}
+                    title={`Monatsgrenze ${formatCurrency(monthlyLimit.limit)}`}
+                  />
+                </div>
+              )}
               {monthlyLimit && (
                 <div
                   className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold ${

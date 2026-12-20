@@ -80,7 +80,6 @@ const createDb = () => {
       recurringRunTime: '03:00',
     },
     dashboard: {
-      monthlyRevenueGoal: 0,
       monthlyRevenueLimit: 500,
       dueSoonDays: 7,
       topCategoriesLimit: 5,

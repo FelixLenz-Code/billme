@@ -58,3 +58,15 @@ test('saves company settings and shows the saved toast', async () => {
 
   await expect(page.getByText('Einstellungen gespeichert!')).toBeVisible();
 });
+
+test('monthly revenue limit from the settings is used on the dashboard', async () => {
+  const { page, baseUrl } = desktop;
+  await page.goto(appUrl(baseUrl, '/settings'));
+
+  await page.getByRole('button', { name: /Rechtliches/ }).click();
+  await page.getByLabel('Monatsgrenze (€)').fill('750');
+  await page.getByRole('button', { name: 'Einstellungen speichern' }).click();
+  await expect(page.getByText('Einstellungen gespeichert!')).toBeVisible();
+  await page.goto(appUrl(baseUrl, '/'));
+  await expect(page.getByText(/Monatsgrenze 750,00/)).toBeVisible();
+});

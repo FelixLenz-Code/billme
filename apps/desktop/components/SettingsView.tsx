@@ -1495,6 +1495,27 @@ export const SettingsView: React.FC = () => {
                   </div>
                 ))}
               </div>
+              <div className="border-t border-gray-200 pt-4 grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+                <div>
+                  <label htmlFor="monthly-revenue-limit" className="block text-xs font-bold text-gray-500 mb-1">
+                    Monatsgrenze (€)
+                  </label>
+                  <input
+                    id="monthly-revenue-limit"
+                    type="number"
+                    min={0}
+                    step={50}
+                    value={settings.dashboard.monthlyRevenueLimit}
+                    onChange={(e) =>
+                      updateNested('dashboard', 'monthlyRevenueLimit', Math.max(0, Number(e.target.value) || 0))
+                    }
+                    className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
+                  />
+                </div>
+                <p className="col-span-1 md:col-span-3 text-xs text-gray-500 pb-3">
+                  Hinweis auf dem Dashboard für den Umsatz des laufenden Monats (netto). 0 = aus.
+                </p>
+              </div>
             </div>
 
             <div

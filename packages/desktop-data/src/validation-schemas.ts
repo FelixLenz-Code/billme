@@ -264,7 +264,6 @@ const RevenueAlertsSettingsSchema = z.object({
 });
 
 const DashboardSettingsSchema = z.object({
-  monthlyRevenueGoal: z.number().default(30000),
   monthlyRevenueLimit: z.number().min(0).default(500),
   dueSoonDays: z.number().int().min(1).default(7),
   topCategoriesLimit: z.number().int().min(1).max(20).default(5),
@@ -346,7 +345,6 @@ export const SettingsSchema = z.object({
     acknowledged: {},
   }),
   dashboard: DashboardSettingsSchema.optional().default({
-    monthlyRevenueGoal: 30000,
     monthlyRevenueLimit: 500,
     dueSoonDays: 7,
     topCategoriesLimit: 5,

@@ -110,7 +110,6 @@ export const MOCK_SETTINGS: AppSettings = {
     acknowledged: {},
   },
   dashboard: {
-    monthlyRevenueGoal: 30000,
     monthlyRevenueLimit: 500,
     dueSoonDays: 7,
     topCategoriesLimit: 5,

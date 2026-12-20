@@ -105,7 +105,7 @@ describe('settingsRepo', () => {
     expect(result?.email?.provider).toBe('none');
     expect(result?.numbers?.customerPrefix).toBe('KD-');
     expect(result?.automation?.recurringRunTime).toBe('03:00');
-    expect(result?.dashboard?.monthlyRevenueGoal).toBe(30000);
+    expect(result?.dashboard?.monthlyRevenueLimit).toBe(500);
     expect(result?.dunning.levels[0]?.enabled).toBe(true);
   });
 

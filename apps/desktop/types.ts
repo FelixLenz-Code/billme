@@ -166,7 +166,6 @@ export interface AppSettings {
     acknowledged: Record<string, number>; // year -> highest acknowledged threshold
   };
   dashboard: {
-    monthlyRevenueGoal: number;
     monthlyRevenueLimit: number; // EUR, 0 = off
     dueSoonDays: number;
     topCategoriesLimit: number;

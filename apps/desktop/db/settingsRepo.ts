@@ -91,7 +91,6 @@ const normalizeSettings = (settings: unknown): AppSettings => {
   // Backward compatibility for dashboard section.
   if (!next.dashboard) {
     next.dashboard = {
-      monthlyRevenueGoal: 30000,
       monthlyRevenueLimit: 500,
       dueSoonDays: 7,
       topCategoriesLimit: 5,
