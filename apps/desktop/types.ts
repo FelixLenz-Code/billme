@@ -167,6 +167,7 @@ export interface AppSettings {
   };
   dashboard: {
     monthlyRevenueGoal: number;
+    monthlyRevenueLimit: number; // EUR, 0 = off
     dueSoonDays: number;
     topCategoriesLimit: number;
     recentPaymentsLimit: number;

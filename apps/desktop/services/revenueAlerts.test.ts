@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getRevenueAlertState, yearRevenue } from './revenueAlerts';
+import { getMonthlyLimitState, getRevenueAlertState, yearRevenue } from './revenueAlerts';
 
 const inv = (date: string, amount: number, status: any = 'open', documentKind?: any) => ({ date, amount, status, documentKind });
 
@@ -37,6 +37,21 @@ describe('getRevenueAlertState', () => {
 
   it('acknowledgement is per year', () => {
     const s = getRevenueAlertState({ revenue: 6000, year: 2027, acknowledged: { '2026': 24000 } });
-    expect(s.unacknowledged).toBe(5000);
+    expect(s.unacknowledged).toBe(6000);
+  });
+});
+
+describe('getMonthlyLimitState', () => {
+  it('reports the remaining amount below the limit', () => {
+    expect(getMonthlyLimitState(499.9, 500)).toEqual({ limit: 500, reached: false, remaining: 0.1, exceededBy: 0 });
+  });
+
+  it('is reached exactly at the limit and reports the excess above it', () => {
+    expect(getMonthlyLimitState(500, 500)).toMatchObject({ reached: true, exceededBy: 0 });
+    expect(getMonthlyLimitState(620.5, 500)).toMatchObject({ reached: true, remaining: 0, exceededBy: 120.5 });
+  });
+
+  it('is off for 0', () => {
+    expect(getMonthlyLimitState(1000, 0)).toBeNull();
   });
 });

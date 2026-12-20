@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { AppSettings } from '../types';
 import { strictJsonParse, SettingsSchema } from './validation-schemas';
+import { upgradeDefaultThresholds } from '../services/revenueAlerts';
 import { logger } from '../utils/logger';
 
 const normalizeSettings = (settings: unknown): AppSettings => {
@@ -83,10 +84,15 @@ const normalizeSettings = (settings: unknown): AppSettings => {
       next.automation.recurringRunTime = '03:00';
     }
   }
+  // The yearly revenue thresholds gained a 6000 EUR default after v0.7.0.
+  if (next.revenueAlerts) {
+    next.revenueAlerts.thresholds = upgradeDefaultThresholds(next.revenueAlerts.thresholds);
+  }
   // Backward compatibility for dashboard section.
   if (!next.dashboard) {
     next.dashboard = {
       monthlyRevenueGoal: 30000,
+      monthlyRevenueLimit: 500,
       dueSoonDays: 7,
       topCategoriesLimit: 5,
       recentPaymentsLimit: 5,

@@ -1,5 +1,6 @@
 
 
+import { DEFAULT_REVENUE_THRESHOLDS } from '../services/revenueAlerts';
 import React, { useState } from 'react';
 import {
   Building2, Landmark, FileDigit, Scale,
@@ -227,7 +228,7 @@ export const SettingsView: React.FC = () => {
 
   const revenueAlerts = settings.revenueAlerts ?? {
     enabled: true,
-    thresholds: [5000, 12000, 24000],
+    thresholds: DEFAULT_REVENUE_THRESHOLDS,
     acknowledged: {},
   };
   const updateRevenueAlerts = (patch: Partial<typeof revenueAlerts>) => {
@@ -1475,8 +1476,8 @@ export const SettingsView: React.FC = () => {
                   <span className="text-sm font-bold">Aktiv</span>
                 </label>
               </div>
-              <div className={`grid grid-cols-3 gap-3 ${revenueAlerts.enabled ? '' : 'opacity-50 pointer-events-none'}`}>
-                {[0, 1, 2].map((idx) => (
+              <div className={`grid grid-cols-2 md:grid-cols-4 gap-3 ${revenueAlerts.enabled ? '' : 'opacity-50 pointer-events-none'}`}>
+                {[0, 1, 2, 3].map((idx) => (
                   <div key={idx}>
                     <label className="block text-xs font-bold text-gray-500 mb-1">Grenze {idx + 1} (€)</label>
                     <input

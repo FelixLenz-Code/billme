@@ -34,6 +34,12 @@ export const RevenueLimitsCard: React.FC<{ compact?: boolean }> = ({ compact = f
   const scale = Math.max(max, state.revenue) * 1.05;
   const pct = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
 
+  // Labels of close thresholds (5000/6000) alternate between two rows so they do not overlap.
+  const labelRows = state.thresholds.reduce<number[]>((rows, t, i) => {
+    const close = i > 0 && (t - state.thresholds[i - 1]!) / scale < 0.12;
+    return [...rows, close && rows[i - 1] === 0 ? 1 : 0];
+  }, []);
+
   const acknowledge = () => {
     if (state.unacknowledged === null) return;
     setSettings.mutate({
@@ -81,9 +87,9 @@ export const RevenueLimitsCard: React.FC<{ compact?: boolean }> = ({ compact = f
         ))}
       </div>
       {!compact && (
-        <div className="relative mt-2 h-4 text-[10px] font-bold text-gray-500">
-          {state.thresholds.map((t) => (
-            <span key={t} className="absolute -translate-x-1/2" style={{ left: pct(t) }}>
+        <div className="relative mt-2 h-8 text-[10px] font-bold text-gray-500">
+          {state.thresholds.map((t, i) => (
+            <span key={t} className={`absolute -translate-x-1/2 ${labelRows[i] === 1 ? 'top-4' : 'top-0'}`} style={{ left: pct(t) }}>
               {eur(t)}
             </span>
           ))}

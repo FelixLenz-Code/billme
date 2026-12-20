@@ -2,7 +2,18 @@
 // issued invoices (by invoice date), excluding drafts and cancelled ones.
 import type { Invoice } from '../types';
 
-export const DEFAULT_REVENUE_THRESHOLDS = [5000, 12000, 24000];
+export const DEFAULT_REVENUE_THRESHOLDS = [5000, 6000, 12000, 24000];
+
+// Defaults up to v0.7.0, before the 6000 EUR threshold was added.
+const PREVIOUS_DEFAULT_THRESHOLDS = [5000, 12000, 24000];
+
+// Stored settings that still hold the old defaults get the current ones;
+// thresholds changed by the user stay as they are.
+export const upgradeDefaultThresholds = (thresholds: number[]): number[] =>
+  thresholds.length === PREVIOUS_DEFAULT_THRESHOLDS.length &&
+  thresholds.every((t, i) => t === PREVIOUS_DEFAULT_THRESHOLDS[i])
+    ? [...DEFAULT_REVENUE_THRESHOLDS]
+    : thresholds;
 
 // Statuses that count as "issued". Drafts are not issued yet; cancelled
 // invoices are void (their cancellation document is excluded as well).
@@ -57,4 +68,18 @@ export const getRevenueAlertState = (params: {
     remainingToNext: next === null ? null : Math.round((next - params.revenue) * 100) / 100,
     unacknowledged: highestReached !== null && highestReached > ack ? highestReached : null,
   };
+};
+
+export interface MonthlyLimitState {
+  limit: number;
+  reached: boolean;
+  remaining: number;
+  exceededBy: number;
+}
+
+// Monthly revenue against a single limit; null when the limit is switched off (0).
+export const getMonthlyLimitState = (revenue: number, limit: number): MonthlyLimitState | null => {
+  if (!(limit > 0)) return null;
+  const diff = Math.round((limit - revenue) * 100) / 100;
+  return { limit, reached: diff <= 0, remaining: Math.max(0, diff), exceededBy: Math.max(0, -diff) };
 };

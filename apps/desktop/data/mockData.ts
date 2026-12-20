@@ -106,11 +106,12 @@ export const MOCK_SETTINGS: AppSettings = {
   },
   revenueAlerts: {
     enabled: true,
-    thresholds: [5000, 12000, 24000],
+    thresholds: [5000, 6000, 12000, 24000],
     acknowledged: {},
   },
   dashboard: {
     monthlyRevenueGoal: 30000,
+    monthlyRevenueLimit: 500,
     dueSoonDays: 7,
     topCategoriesLimit: 5,
     recentPaymentsLimit: 5,

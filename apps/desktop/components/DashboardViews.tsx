@@ -3,7 +3,7 @@ import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import {
     Euro, TrendingUp, TrendingDown, Users, Clock, Plus, ArrowRight, FileText,
-    ArrowUpRight, CheckCircle, CreditCard, MoreHorizontal, ShieldCheck,
+    ArrowUpRight, AlertTriangle, CheckCircle, CreditCard, MoreHorizontal, ShieldCheck,
     PieChart, ArrowLeft, ArrowDownLeft, Search, Link, X, LayoutTemplate, Settings2, Trash2,
     Copy, Pencil, Star
 } from 'lucide-react';
@@ -28,6 +28,7 @@ import {
 import type { DocumentTemplate, InvoiceElement } from '../types';
 import { INITIAL_INVOICE_TEMPLATE, INITIAL_OFFER_TEMPLATE } from '../constants';
 import { v4 as uuidv4 } from 'uuid';
+import { getMonthlyLimitState } from '../services/revenueAlerts';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '../services/taxMode';
 
 const formatCurrency = (amount: number) => {
@@ -221,6 +222,8 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
       monthIssuedCount: monthIssued.length,
     };
   }, [invoices, settings, dash.dueSoonDays]);
+
+  const monthlyLimit = getMonthlyLimitState(kpis.monthRevenueNet, dash.monthlyRevenueLimit);
 
   const topCategories = useMemo(() => {
     const now = new Date();
@@ -496,10 +499,11 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
                  <DashboardSettingsPopover
                    fields={[
                      { key: 'monthlyRevenueGoal', label: 'Monatsziel (€)', min: 0, step: 1000 },
+                     { key: 'monthlyRevenueLimit', label: 'Monatsgrenze (€, 0 = aus)', min: 0, step: 50 },
                      { key: 'topCategoriesLimit', label: 'Top Kategorien (Anzahl)', min: 1, max: 20 },
                    ]}
-                   values={{ monthlyRevenueGoal: dash.monthlyRevenueGoal, topCategoriesLimit: dash.topCategoriesLimit }}
-                   onSave={(v) => saveDashboardSettings({ monthlyRevenueGoal: v.monthlyRevenueGoal, topCategoriesLimit: v.topCategoriesLimit })}
+                   values={{ monthlyRevenueGoal: dash.monthlyRevenueGoal, monthlyRevenueLimit: dash.monthlyRevenueLimit, topCategoriesLimit: dash.topCategoriesLimit }}
+                   onSave={(v) => saveDashboardSettings({ monthlyRevenueGoal: v.monthlyRevenueGoal, monthlyRevenueLimit: Math.max(0, v.monthlyRevenueLimit ?? 0), topCategoriesLimit: v.topCategoriesLimit })}
                  ><span /></DashboardSettingsPopover>
                  <div className="p-3 bg-gray-50 rounded-2xl">
                      <Euro size={24} className="text-black" />
@@ -524,6 +528,26 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
                   <span>0 €</span>
                   <span>Ziel: {formatCurrency(dash.monthlyRevenueGoal)}</span>
               </div>
+              {monthlyLimit && (
+                <div
+                  className={`mt-4 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold ${
+                    monthlyLimit.reached ? 'bg-error-bg border-error/30 text-error' : 'bg-gray-50 border-gray-100 text-gray-600'
+                  }`}
+                >
+                  {monthlyLimit.reached ? (
+                    <AlertTriangle size={16} className="shrink-0" />
+                  ) : (
+                    <CheckCircle size={16} className="shrink-0" />
+                  )}
+                  <span>
+                    {!monthlyLimit.reached
+                      ? `Monatsgrenze ${formatCurrency(monthlyLimit.limit)}: noch ${formatCurrency(monthlyLimit.remaining)}`
+                      : monthlyLimit.exceededBy > 0
+                        ? `Monatsgrenze ${formatCurrency(monthlyLimit.limit)} um ${formatCurrency(monthlyLimit.exceededBy)} überschritten`
+                        : `Monatsgrenze ${formatCurrency(monthlyLimit.limit)} erreicht`}
+                  </span>
+                </div>
+              )}
           </div>
 
           <div className="flex-1 flex flex-col justify-end gap-4">

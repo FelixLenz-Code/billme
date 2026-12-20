@@ -495,14 +495,15 @@ export const appSettingsSchema = z.object({
     .object({
       enabled: z.boolean().default(true),
       // 0 = unused slot (ignored when evaluating)
-      thresholds: z.array(z.number().nonnegative()).max(10).default([5000, 12000, 24000]),
+      thresholds: z.array(z.number().nonnegative()).max(10).default([5000, 6000, 12000, 24000]),
       // year -> highest threshold the user has already acknowledged
       acknowledged: z.record(z.string(), z.number()).default({}),
     })
-    .default({ enabled: true, thresholds: [5000, 12000, 24000], acknowledged: {} }),
+    .default({ enabled: true, thresholds: [5000, 6000, 12000, 24000], acknowledged: {} }),
   dashboard: z
     .object({
       monthlyRevenueGoal: z.number().default(30000),
+      monthlyRevenueLimit: z.number().min(0).default(500),
       dueSoonDays: z.number().int().min(1).default(7),
       topCategoriesLimit: z.number().int().min(1).max(20).default(5),
       recentPaymentsLimit: z.number().int().min(1).max(20).default(5),
@@ -510,6 +511,7 @@ export const appSettingsSchema = z.object({
     })
     .default({
       monthlyRevenueGoal: 30000,
+      monthlyRevenueLimit: 500,
       dueSoonDays: 7,
       topCategoriesLimit: 5,
       recentPaymentsLimit: 5,
