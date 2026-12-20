@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import {
   appUrl,
   createDesktopSettings,
+  getDesktopSettings,
   launchDesktopApp,
   seedDesktopData,
   setDesktopSettings,
@@ -53,10 +54,12 @@ test('saves company settings and shows the saved toast', async () => {
 
   await expect(page.getByRole('heading', { name: 'Einstellungen' })).toBeVisible();
 
-  await page.locator('input[type="text"]').first().fill('Browser Test GmbH');
+  // Not the first text input: that one is the global search.
+  await page.locator('label', { hasText: 'Firmenname' }).locator('xpath=following-sibling::input').fill('Browser Test GmbH');
   await page.getByRole('button', { name: 'Einstellungen speichern' }).click();
 
   await expect(page.getByText('Einstellungen gespeichert!')).toBeVisible();
+  expect((await getDesktopSettings(page)).company.name).toBe('Browser Test GmbH');
 });
 
 test('monthly revenue limit from the settings is used on the dashboard', async () => {

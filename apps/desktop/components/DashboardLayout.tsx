@@ -228,7 +228,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, acti
       ) : (
         <>
           {/* Top Navigation Bar */}
-          <header className="h-[88px] bg-white border-b border-gray-100 px-8 flex items-center gap-4 shrink-0 z-40 no-print">
+          <header className="h-[88px] bg-white border-b border-gray-100 px-4 xl:px-8 flex items-center gap-4 shrink-0 z-40 no-print">
             {/* Left: Logo */}
             <div className="flex items-center gap-3 shrink-0">
               <img
@@ -240,12 +240,12 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, acti
             </div>
 
             {/* Center: Navigation Pills */}
-            <nav className="hidden md:flex items-center gap-1 bg-gray-100/80 p-1.5 rounded-full border border-gray-200 mx-auto min-w-0 max-w-full overflow-x-auto scrollbar-thin">
+            <nav className="hidden md:flex items-center gap-1 bg-gray-100/80 p-1.5 rounded-full border border-gray-200 mx-auto min-w-0 max-w-full overflow-x-auto scrollbar-hide">
               {visibleMenuItems.map((item) => (
                 <button
                   key={item.id}
                   onClick={() => onNavigate(item.id)}
-                  className={`px-5 py-2.5 rounded-full text-sm font-bold transition-all duration-300 shrink-0 whitespace-nowrap ${
+                  className={`px-3 xl:px-5 py-2.5 rounded-full text-sm font-bold transition-all duration-300 shrink-0 whitespace-nowrap ${
                     activePage === item.id
                       ? 'bg-black text-white shadow-md'
                       : 'text-gray-500 hover:bg-white hover:text-black hover:shadow-sm'
@@ -297,7 +297,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({ children, acti
                             }}
                             placeholder="Suchen..."
                             aria-label="Globale Suche"
-                            className="bg-transparent border-none outline-none text-sm font-medium w-44 focus:w-56 transition-all placeholder-gray-400 flex-1"
+                            className="bg-transparent border-none outline-none text-sm font-medium w-24 xl:w-44 xl:focus:w-56 transition-all placeholder-gray-400 flex-1"
                         />
                         {!searchTerm && (
                           <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold text-gray-300 bg-gray-100 border border-gray-200 shrink-0">⌘K</kbd>

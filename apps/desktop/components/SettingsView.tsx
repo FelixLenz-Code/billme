@@ -1,18 +1,16 @@
-
-
 import { DEFAULT_REVENUE_THRESHOLDS } from '../services/revenueAlerts';
 import React, { useState } from 'react';
 import {
   Building2, Landmark, FileDigit, Scale,
-  Save, CheckCircle, HelpCircle, AlertCircle, Megaphone, Globe, Tags, Plus, Trash2, AlertTriangle, Mail, Repeat
+  Save, CheckCircle, HelpCircle, HardDrive, Megaphone, Globe, Tags, Plus, Trash2, AlertTriangle, Mail, Repeat
 } from 'lucide-react';
-import { Button } from '@billme/ui';
 import { AppSettings, DunningLevel } from '../types';
 import { MOCK_SETTINGS } from '../data/mockData';
 import { ipc } from '../ipc/client';
 import { DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT, EMAIL_VARIABLES } from '../utils/emailTemplate';
 import { useSetSettingsMutation, useSettingsQuery } from '../hooks/useSettings';
 import { useQueryClient } from '@tanstack/react-query';
+import { useBlocker } from '@tanstack/react-router';
 import { v4 as uuidv4 } from 'uuid';
 import { DunningResultModal } from './DunningResultModal';
 import { DunningLevelPreviewModal } from './DunningLevelPreviewModal';
@@ -21,19 +19,47 @@ import { UpdateSettingsCard } from './UpdateSettingsCard';
 import { EncryptionPanel } from './EncryptionPanel';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { useStorageStatusQuery } from '../hooks/useStorage';
+import { isEqual, mergeEdits } from '../utils/mergeEdits';
+import { NumberInput } from './NumberInput';
+import { ToggleCard } from './ToggleCard';
+import { UnsavedChangesDialog } from './UnsavedChangesDialog';
+
+type SettingsTab = 'company' | 'catalog' | 'finance' | 'numbers' | 'dunning' | 'legal' | 'portal' | 'system' | 'email';
+
+const OFFSITE_LABELS: Record<string, string> = {
+  ok: 'übertragen',
+  failed: 'fehlgeschlagen',
+  pending: 'ausstehend',
+  skipped: 'übersprungen',
+};
+
+// Same rule as the settings schema: https, or http on this computer.
+const isValidPortalUrl = (value: string): boolean => {
+  if (!value.trim()) return true;
+  try {
+    const url = new URL(value.trim());
+    const isLocal = ['localhost', '127.0.0.1', '::1'].includes(url.hostname.toLowerCase());
+    return url.protocol === 'https:' || (url.protocol === 'http:' && isLocal);
+  } catch {
+    return false;
+  }
+};
 
 const normalizeCategoryName = (value: string): string => value.trim();
 
 export const SettingsView: React.FC = () => {
   const queryClient = useQueryClient();
   const { data: storageStatus } = useStorageStatusQuery();
-  const [activeTab, setActiveTab] = useState<
-    'company' | 'catalog' | 'finance' | 'numbers' | 'dunning' | 'legal' | 'portal' | 'system' | 'email'
-  >('company');
+  const [activeTab, setActiveTab] = useState<SettingsTab>('company');
   const { data: loadedSettings } = useSettingsQuery();
   const setSettingsMutation = useSetSettingsMutation();
   const [settings, setSettings] = useState<AppSettings>(loadedSettings ?? MOCK_SETTINGS);
-  const [showSaveToast, setShowSaveToast] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedVariable, setCopiedVariable] = useState<string | null>(null);
+  const baseSettingsRef = React.useRef<AppSettings | null>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const dunningTextRefs = React.useRef<Array<HTMLTextAreaElement | null>>([]);
   const [auditResult, setAuditResult] = useState<
     { ok: boolean; count: number; errors: { sequence: number; message: string }[] } | null
   >(null);
@@ -67,8 +93,69 @@ export const SettingsView: React.FC = () => {
   const [previewLevelIndex, setPreviewLevelIndex] = useState<number | null>(null);
 
   React.useEffect(() => {
-    if (loadedSettings) setSettings(loadedSettings);
+    if (!loadedSettings) return;
+    // Keep unsaved edits when the settings are reloaded in the background.
+    const base = baseSettingsRef.current;
+    baseSettingsRef.current = loadedSettings;
+    setSettings((prev) => (base ? mergeEdits(base, prev, loadedSettings) : loadedSettings));
   }, [loadedSettings]);
+
+  const isDirty =
+    (!!loadedSettings && !isEqual(settings, loadedSettings)) ||
+    portalApiKeyTouched ||
+    smtpPasswordTouched ||
+    resendApiKeyTouched ||
+    webdavPasswordTouched;
+
+  React.useEffect(() => {
+    if (!saveStatus?.ok) return;
+    const timer = setTimeout(() => setSaveStatus(null), 4000);
+    return () => clearTimeout(timer);
+  }, [saveStatus]);
+
+  const selectTab = (tab: SettingsTab) => {
+    setActiveTab(tab);
+    containerRef.current?.closest('main')?.scrollTo({ top: 0 });
+  };
+
+  const handleSave = async (): Promise<boolean> => {
+    if (!isValidPortalUrl(settings.portal.baseUrl)) {
+      selectTab('portal');
+      setSaveStatus({
+        ok: false,
+        text: 'Nicht gespeichert: Die Portal-Adresse muss mit https:// beginnen.',
+      });
+      return false;
+    }
+    setSaving(true);
+    setSaveStatus(null);
+    try {
+      const failedSecrets = await saveAll();
+      setSaveStatus(
+        failedSecrets.length === 0
+          ? { ok: true, text: 'Einstellungen gespeichert!' }
+          : {
+              ok: false,
+              text: `Einstellungen gespeichert, aber nicht im System-Schlüsselbund: ${failedSecrets.join(', ')}.`,
+            },
+      );
+      return failedSecrets.length === 0;
+    } catch (error) {
+      console.error('Saving settings failed', error);
+      setSaveStatus({ ok: false, text: 'Speichern fehlgeschlagen. Bitte Eingaben prüfen und erneut versuchen.' });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Ask before leaving the page with unsaved edits. Closing the window is
+  // handled by the main process (will-prevent-unload).
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) => isDirty && current.pathname !== next.pathname,
+    enableBeforeUnload: () => isDirty,
+    withResolver: true,
+  });
 
   React.useEffect(() => {
     let cancelled = false;
@@ -85,7 +172,8 @@ export const SettingsView: React.FC = () => {
     };
   }, []);
 
-  const handleSave = async () => {
+  // Returns the names of credentials the keychain did not accept.
+  const saveAll = async (): Promise<string[]> => {
     const normalizeCategoryList = (list: Array<{ id: string; name: string }>) => {
       const seen = new Set<string>();
       const out: Array<{ id: string; name: string }> = [];
@@ -126,6 +214,19 @@ export const SettingsView: React.FC = () => {
       'Allgemein';
     const allowedCategoryNames = new Set(nextCategories.map((c) => c.name));
 
+    const sanitizedSettings: AppSettings = {
+      ...settings,
+      catalog: {
+        categories: nextCategories.length > 0
+          ? nextCategories
+          : [{ id: uuidv4(), name: 'Allgemein' }],
+      },
+    };
+
+    setSettings(sanitizedSettings);
+    await setSettingsMutation.mutateAsync(sanitizedSettings);
+
+    // Only touch articles once the settings themselves are stored.
     if (renameMap.size > 0 || removedNames.length > 0 || allowedCategoryNames.size > 0) {
       const articles = await ipc.articles.list();
       let changed = 0;
@@ -146,74 +247,39 @@ export const SettingsView: React.FC = () => {
       }
     }
 
-    const sanitizedSettings: AppSettings = {
-      ...settings,
-      catalog: {
-        categories: nextCategories.length > 0
-          ? nextCategories
-          : [{ id: uuidv4(), name: 'Allgemein' }],
-      },
+    const failed: string[] = [];
+    const saveSecret = async (
+      key: Parameters<typeof ipc.secrets.set>[0]['key'],
+      label: string,
+      value: string,
+      setConfigured: (configured: boolean) => void,
+      setTouched: (touched: boolean) => void,
+    ) => {
+      try {
+        if (value.trim()) {
+          await ipc.secrets.set({ key, value: value.trim() });
+        } else {
+          await ipc.secrets.delete({ key });
+        }
+        setConfigured(Boolean(value.trim()));
+        setTouched(false);
+      } catch {
+        failed.push(label);
+      }
     };
-
-    setSettings(sanitizedSettings);
-    await setSettingsMutation.mutateAsync(sanitizedSettings);
-
-    const nextKey = portalApiKey.trim();
-    try {
-      if (portalApiKeyTouched) {
-        if (nextKey) {
-          await ipc.secrets.set({ key: 'portal.apiKey', value: nextKey });
-          setPortalApiKeyConfigured(true);
-        } else {
-          await ipc.secrets.delete({ key: 'portal.apiKey' });
-          setPortalApiKeyConfigured(false);
-        }
-        setPortalApiKeyTouched(false);
-      }
-    } catch {
-      // ignore secret save errors (OS keychain issues should not block settings save)
+    if (portalApiKeyTouched) {
+      await saveSecret('portal.apiKey', 'Portal-API-Schlüssel', portalApiKey, setPortalApiKeyConfigured, setPortalApiKeyTouched);
     }
-
-    // Save email credentials to keychain
-    try {
-      if (smtpPasswordTouched) {
-        if (smtpPassword.trim()) {
-          await ipc.secrets.set({ key: 'smtp.password', value: smtpPassword.trim() });
-          setSmtpPasswordConfigured(true);
-        } else {
-          await ipc.secrets.delete({ key: 'smtp.password' });
-          setSmtpPasswordConfigured(false);
-        }
-        setSmtpPasswordTouched(false);
-      }
-
-      if (resendApiKeyTouched) {
-        if (resendApiKey.trim()) {
-          await ipc.secrets.set({ key: 'resend.apiKey', value: resendApiKey.trim() });
-          setResendApiKeyConfigured(true);
-        } else {
-          await ipc.secrets.delete({ key: 'resend.apiKey' });
-          setResendApiKeyConfigured(false);
-        }
-        setResendApiKeyTouched(false);
-      }
-
-      if (webdavPasswordTouched) {
-        if (webdavPassword.trim()) {
-          await ipc.secrets.set({ key: 'backup.webdavPassword', value: webdavPassword.trim() });
-          setWebdavPasswordConfigured(true);
-        } else {
-          await ipc.secrets.delete({ key: 'backup.webdavPassword' });
-          setWebdavPasswordConfigured(false);
-        }
-        setWebdavPasswordTouched(false);
-      }
-    } catch {
-      // ignore secret save errors (OS keychain issues should not block settings save)
+    if (smtpPasswordTouched) {
+      await saveSecret('smtp.password', 'SMTP-Passwort', smtpPassword, setSmtpPasswordConfigured, setSmtpPasswordTouched);
     }
-
-    setShowSaveToast(true);
-    setTimeout(() => setShowSaveToast(false), 3000);
+    if (resendApiKeyTouched) {
+      await saveSecret('resend.apiKey', 'Resend-API-Key', resendApiKey, setResendApiKeyConfigured, setResendApiKeyTouched);
+    }
+    if (webdavPasswordTouched) {
+      await saveSecret('backup.webdavPassword', 'WebDAV-Passwort', webdavPassword, setWebdavPasswordConfigured, setWebdavPasswordTouched);
+    }
+    return failed;
   };
 
   const updateNested = (section: keyof AppSettings, field: string, value: any) => {
@@ -320,6 +386,7 @@ export const SettingsView: React.FC = () => {
       alert('Fehler beim Mahnlauf: ' + String(error));
     } finally {
       setDunningRunning(false);
+      void queryClient.invalidateQueries({ queryKey: ['settings'] });
     }
   };
 
@@ -386,6 +453,11 @@ export const SettingsView: React.FC = () => {
     settings.numbers.nextInvoiceNumber,
     settings.numbers.numberLength,
   );
+  const nextOfferPreview = formatPreview(
+    settings.numbers.offerPrefix,
+    settings.numbers.nextOfferNumber,
+    settings.numbers.numberLength,
+  );
   const nextCustomerPreview = formatPreview(
     settings.numbers.customerPrefix,
     settings.numbers.nextCustomerNumber,
@@ -397,14 +469,14 @@ export const SettingsView: React.FC = () => {
       label: 'Unternehmen',
       items: [
         { id: 'company', label: 'Stammdaten', icon: Building2, desc: 'Adresse & Kontakt' },
-        { id: 'legal', label: 'Rechtliches', icon: Scale, desc: 'AGB & Steuerregeln' },
+        { id: 'legal', label: 'Rechtliches', icon: Scale, desc: 'Steuern, Grenzen & Texte' },
       ],
     },
     {
       label: 'Dokumente',
       items: [
         { id: 'finance', label: 'Finanzen', icon: Landmark, desc: 'Bank & Steuern' },
-        { id: 'numbers', label: 'Nummernkreise', icon: FileDigit, desc: 'Rechnungs- & Kundennr.' },
+        { id: 'numbers', label: 'Nummernkreise', icon: FileDigit, desc: 'Belege & Kunden' },
         { id: 'catalog', label: 'Kategorien', icon: Tags, desc: 'Produkte & Leistungen' },
       ],
     },
@@ -412,18 +484,17 @@ export const SettingsView: React.FC = () => {
       label: 'Kommunikation',
       items: [
         { id: 'email', label: 'E-Mail', icon: Mail, desc: 'SMTP & Resend' },
-        { id: 'dunning', label: 'Mahnwesen', icon: Megaphone, desc: 'Mahnstufen & Gebühren' },
+        { id: 'dunning', label: 'Mahnwesen', icon: Megaphone, desc: 'Mahnungen & Abos' },
         { id: 'portal', label: 'Portal', icon: Globe, desc: 'Angebotslinks & Sync' },
       ],
     },
     {
       label: 'System',
       items: [
-        { id: 'system', label: 'System', icon: AlertCircle, desc: 'Backup & Audit' },
+        { id: 'system', label: 'System', icon: HardDrive, desc: 'Backup & Audit' },
       ],
     },
   ];
-  const navItems = navGroups.flatMap((g) => g.items);
 
   const renderActiveTab = () => {
     switch (activeTab) {
@@ -486,7 +557,7 @@ export const SettingsView: React.FC = () => {
               <div className="border-t border-gray-100 my-4"></div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">E-Mail Adresse</label>
+                  <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">E-Mail-Adresse</label>
                   <input
                     type="email"
                     value={settings.company.email}
@@ -683,7 +754,7 @@ export const SettingsView: React.FC = () => {
               <p className="text-gray-500 text-sm">Definieren Sie das Format für Ihre Rechnungs-, Angebots- und Kundennummern.</p>
             </div>
 
-            <div className="bg-black/5 rounded-3xl p-6 border border-black/5">
+            <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100">
               <div className="flex justify-between items-start mb-6">
                 <h4 className="font-bold flex items-center gap-2">
                   <FileDigit size={18} /> Rechnungen
@@ -697,11 +768,11 @@ export const SettingsView: React.FC = () => {
               <div className="grid grid-cols-2 gap-4 mb-4">
                 <div>
                   <div className="flex items-center gap-2 mb-2">
-                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide">Präfix Format</label>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wide">Präfix-Format</label>
                     <div className="group relative">
                       <HelpCircle size={12} className="text-gray-400 cursor-help" />
                       <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-48 bg-black text-white text-xs p-2 rounded pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                        %Y = Aktuelles Jahr (z.B. 2023)
+                        %Y = aktuelles Jahr (z. B. {new Date().getFullYear()})
                       </div>
                     </div>
                   </div>
@@ -714,15 +785,11 @@ export const SettingsView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Nächste Nummer</label>
-                  <input
-                    type="number"
-                    value={settings.numbers.nextInvoiceNumber}
+                  <NumberInput
+                    integer
                     min={1}
-                    onChange={(e) => updateNested(
-                      'numbers',
-                      'nextInvoiceNumber',
-                      parsePositiveInteger(e.target.value, settings.numbers.nextInvoiceNumber),
-                    )}
+                    value={settings.numbers.nextInvoiceNumber}
+                    onValueChange={(v) => updateNested('numbers', 'nextInvoiceNumber', v)}
                     className="w-full bg-white border-gray-200 rounded-xl p-3 font-mono text-sm focus:ring-2 focus:ring-accent outline-none transition-shadow"
                   />
                 </div>
@@ -744,21 +811,26 @@ export const SettingsView: React.FC = () => {
                 />
                 <div className="flex justify-between text-xs font-bold text-gray-400 mt-1">
                   <span>1</span>
-                  <span>{settings.numbers.numberLength} Stellen (z.B. 001)</span>
+                  <span>{settings.numbers.numberLength} Stellen (z. B. {'1'.padStart(settings.numbers.numberLength, '0')})</span>
                   <span>6</span>
                 </div>
+                <p className="text-xs text-gray-500 mt-2">Gilt auch für Angebotsnummern.</p>
               </div>
             </div>
 
-            <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 opacity-70 hover:opacity-100 transition-opacity">
+            <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100">
               <div className="flex justify-between items-start mb-6">
                 <h4 className="font-bold flex items-center gap-2">
                   <FileDigit size={18} /> Angebote
                 </h4>
+                <div className="bg-white px-3 py-1 rounded-lg border border-gray-200 shadow-sm">
+                  <span className="text-xs font-bold text-gray-400 uppercase mr-2">Vorschau:</span>
+                  <span className="font-mono font-bold">{nextOfferPreview}</span>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Präfix Format</label>
+                  <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Präfix-Format</label>
                   <input
                     type="text"
                     value={settings.numbers.offerPrefix}
@@ -768,22 +840,18 @@ export const SettingsView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Nächste Nummer</label>
-                  <input
-                    type="number"
-                    value={settings.numbers.nextOfferNumber}
+                  <NumberInput
+                    integer
                     min={1}
-                    onChange={(e) => updateNested(
-                      'numbers',
-                      'nextOfferNumber',
-                      parsePositiveInteger(e.target.value, settings.numbers.nextOfferNumber),
-                    )}
+                    value={settings.numbers.nextOfferNumber}
+                    onValueChange={(v) => updateNested('numbers', 'nextOfferNumber', v)}
                     className="w-full bg-white border-gray-200 rounded-xl p-3 font-mono text-sm focus:ring-2 focus:ring-accent outline-none transition-shadow"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 opacity-70 hover:opacity-100 transition-opacity">
+            <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100">
               <div className="flex justify-between items-start mb-6">
                 <h4 className="font-bold flex items-center gap-2">
                   <FileDigit size={18} /> Kunden
@@ -795,7 +863,7 @@ export const SettingsView: React.FC = () => {
               </div>
               <div className="grid grid-cols-2 gap-4 mb-4">
                 <div>
-                  <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Präfix Format</label>
+                  <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Präfix-Format</label>
                   <input
                     type="text"
                     value={settings.numbers.customerPrefix}
@@ -805,15 +873,11 @@ export const SettingsView: React.FC = () => {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Nächste Nummer</label>
-                  <input
-                    type="number"
-                    value={settings.numbers.nextCustomerNumber}
+                  <NumberInput
+                    integer
                     min={1}
-                    onChange={(e) => updateNested(
-                      'numbers',
-                      'nextCustomerNumber',
-                      parsePositiveInteger(e.target.value, settings.numbers.nextCustomerNumber),
-                    )}
+                    value={settings.numbers.nextCustomerNumber}
+                    onValueChange={(v) => updateNested('numbers', 'nextCustomerNumber', v)}
                     className="w-full bg-white border-gray-200 rounded-xl p-3 font-mono text-sm focus:ring-2 focus:ring-accent outline-none transition-shadow"
                   />
                 </div>
@@ -835,7 +899,7 @@ export const SettingsView: React.FC = () => {
                 />
                 <div className="flex justify-between text-xs font-bold text-gray-400 mt-1">
                   <span>1</span>
-                  <span>{settings.numbers.customerNumberLength} Stellen (z.B. 0001)</span>
+                  <span>{settings.numbers.customerNumberLength} Stellen (z. B. {'1'.padStart(settings.numbers.customerNumberLength, '0')})</span>
                   <span>8</span>
                 </div>
               </div>
@@ -846,7 +910,7 @@ export const SettingsView: React.FC = () => {
         return (
           <div className="max-w-3xl space-y-8 animate-enter">
             <div>
-              <h3 className="text-xl font-bold mb-1">E-Mail Konfiguration</h3>
+              <h3 className="text-xl font-bold mb-1">E-Mail-Konfiguration</h3>
               <p className="text-gray-500 text-sm">Konfigurieren Sie SMTP oder Resend für den E-Mail-Versand.</p>
             </div>
 
@@ -907,10 +971,12 @@ export const SettingsView: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-gray-500 mb-2">Port</label>
-                    <input
-                      type="number"
+                    <NumberInput
+                      integer
+                      min={1}
+                      max={65535}
                       value={settings.email.smtpPort}
-                      onChange={(e) => updateNested('email', 'smtpPort', Number(e.target.value))}
+                      onValueChange={(v) => updateNested('email', 'smtpPort', v)}
                       placeholder="587"
                       className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-medium focus:ring-2 focus:ring-accent outline-none transition-shadow"
                     />
@@ -922,10 +988,15 @@ export const SettingsView: React.FC = () => {
                       type="checkbox"
                       checked={settings.email.smtpSecure}
                       onChange={(e) => updateNested('email', 'smtpSecure', e.target.checked)}
-                      className="w-4 h-4"
+                      className="w-4 h-4 accent-black"
                     />
                     <span className="text-sm font-medium">SSL/TLS verwenden (empfohlen für Port 465)</span>
                   </label>
+                  {settings.email.smtpSecure && settings.email.smtpPort === 587 && (
+                    <p className="text-xs text-warning mt-2">
+                      Port 587 nutzt meist STARTTLS. Schlägt die Verbindung fehl, diesen Haken entfernen.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-500 mb-2">Benutzername</label>
@@ -949,7 +1020,7 @@ export const SettingsView: React.FC = () => {
                   placeholder={smtpPasswordConfigured ? '•••••••• (gespeichert)' : '••••••••'}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-medium focus:ring-2 focus:ring-accent outline-none transition-shadow"
                   />
-                  <p className="text-xs text-gray-500 mt-1">Wird sicher im System-Keychain gespeichert</p>
+                  <p className="text-xs text-gray-500 mt-1">Wird sicher im System-Schlüsselbund gespeichert</p>
                 </div>
                 <div>
                   <button
@@ -960,7 +1031,7 @@ export const SettingsView: React.FC = () => {
                       !settings.email.smtpUser ||
                       (!smtpPassword && !smtpPasswordConfigured)
                     }
-                    className="px-4 py-2 bg-info text-white rounded-lg hover:bg-info/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     {emailTesting ? 'Teste Verbindung...' : 'Verbindung testen'}
                   </button>
@@ -998,13 +1069,13 @@ export const SettingsView: React.FC = () => {
                     placeholder={resendApiKeyConfigured ? 're_*** (gespeichert)' : 're_***'}
                     className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-medium focus:ring-2 focus:ring-accent outline-none transition-shadow"
                   />
-                  <p className="text-xs text-gray-500 mt-1">Wird sicher im System-Keychain gespeichert</p>
+                  <p className="text-xs text-gray-500 mt-1">Wird sicher im System-Schlüsselbund gespeichert</p>
                 </div>
                 <div>
                   <button
                     onClick={handleEmailTest}
                     disabled={emailTesting || (!resendApiKey && !resendApiKeyConfigured)}
-                    className="px-4 py-2 bg-info text-white rounded-lg hover:bg-info/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                   >
                     {emailTesting ? 'Teste API-Key...' : 'API-Key testen'}
                   </button>
@@ -1081,12 +1152,18 @@ export const SettingsView: React.FC = () => {
                       key={v.key}
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(`{{${v.key}}}`).catch(() => {});
+                        void navigator.clipboard
+                          ?.writeText(`{{${v.key}}}`)
+                          .then(() => {
+                            setCopiedVariable(v.key);
+                            setTimeout(() => setCopiedVariable((key) => (key === v.key ? null : key)), 1500);
+                          })
+                          .catch(() => {});
                       }}
                       title={`${v.label} – {{${v.key}}}`}
                       className="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-mono transition-colors"
                     >
-                      {`{{${v.key}}}`}
+                      {copiedVariable === v.key ? 'Kopiert!' : `{{${v.key}}}`}
                     </button>
                   ))}
                 </div>
@@ -1110,22 +1187,12 @@ export const SettingsView: React.FC = () => {
             </div>
 
             {/* Master Enable/Disable Toggle */}
-            <div
-              className="bg-white border-2 border-gray-100 rounded-3xl p-6 hover:border-black transition-colors cursor-pointer"
-              onClick={() => updateAutomation('dunningEnabled', !dunningEnabled)}
-            >
-              <div className="flex items-center gap-4">
-                <div
-                  className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${dunningEnabled ? 'bg-black border-black' : 'border-gray-300'}`}
-                >
-                  {dunningEnabled && <CheckCircle size={14} className="text-accent" />}
-                </div>
-                <div>
-                  <h4 className="font-bold text-sm">Mahnwesen aktivieren</h4>
-                  <p className="text-xs text-gray-500 mt-1">Automatische Zahlungserinnerungen für überfällige Rechnungen</p>
-                </div>
-              </div>
-            </div>
+            <ToggleCard
+              checked={dunningEnabled}
+              onChange={(v) => updateAutomation('dunningEnabled', v)}
+              title="Mahnwesen aktivieren"
+              description="Automatische Zahlungserinnerungen für überfällige Rechnungen"
+            />
 
             {/* Email Provider Warning (if not configured) */}
             {dunningEnabled && settings.email.provider === 'none' && (
@@ -1153,7 +1220,7 @@ export const SettingsView: React.FC = () => {
                   <input
                     type="time"
                     value={settings.automation?.dunningRunTime ?? '09:00'}
-                    onChange={(e) => updateAutomation('dunningRunTime', e.target.value)}
+                    onChange={(e) => e.target.value && updateAutomation('dunningRunTime', e.target.value)}
                     className="w-48 bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-accent outline-none"
                   />
                 </div>
@@ -1187,12 +1254,13 @@ export const SettingsView: React.FC = () => {
                     e.stopPropagation();
                     handleManualDunningRun();
                   }}
-                  disabled={dunningRunning || settings.email.provider === 'none' || activeLevelCount === 0}
+                  disabled={isDirty || dunningRunning || settings.email.provider === 'none' || activeLevelCount === 0}
                   className="w-full px-4 py-3 bg-orange-600 text-white rounded-xl hover:bg-orange-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-sm font-bold flex items-center justify-center gap-2"
                 >
                   <Megaphone size={16} />
                   {dunningRunning ? 'Läuft...' : 'Jetzt manuell ausführen'}
                 </button>
+                {isDirty && <p className="text-xs text-gray-500">Bitte zuerst die Einstellungen speichern.</p>}
               </div>
             )}
 
@@ -1214,7 +1282,7 @@ export const SettingsView: React.FC = () => {
                     }`}
                   >
                     {/* Header with inline toggle */}
-                    <div className="bg-gray-50 px-4 py-3 border-b flex items-center justify-between">
+                    <div className="bg-gray-50 px-4 py-3 border-b border-gray-200 flex items-center justify-between">
                       <div className="flex items-center gap-3">
                         {/* Individual Enable Toggle */}
                         <label className="relative inline-flex items-center cursor-pointer">
@@ -1239,10 +1307,10 @@ export const SettingsView: React.FC = () => {
                       <div className="flex items-center gap-4 text-xs">
                         <div className="flex items-center gap-1.5">
                           <span className="text-gray-500 font-medium">nach</span>
-                          <input
-                            type="number"
+                          <NumberInput
+                            integer
                             value={level.daysAfterDueDate}
-                            onChange={(e) => updateDunningLevel(index, 'daysAfterDueDate', Number(e.target.value))}
+                            onValueChange={(v) => updateDunningLevel(index, 'daysAfterDueDate', v)}
                             disabled={!level.enabled}
                             className="w-14 bg-white border border-gray-200 rounded px-2 py-1 text-center font-bold focus:ring-2 focus:ring-accent outline-none disabled:opacity-50"
                           />
@@ -1251,11 +1319,10 @@ export const SettingsView: React.FC = () => {
                         <div className="h-4 w-px bg-gray-300"></div>
                         <div className="flex items-center gap-1.5">
                           <span className="text-gray-500 font-medium">Gebühr</span>
-                          <input
-                            type="number"
+                          <NumberInput
                             step="0.01"
                             value={level.fee}
-                            onChange={(e) => updateDunningLevel(index, 'fee', Number(e.target.value))}
+                            onValueChange={(v) => updateDunningLevel(index, 'fee', v)}
                             disabled={!level.enabled}
                             className="w-16 bg-white border border-gray-200 rounded px-2 py-1 text-center font-bold focus:ring-2 focus:ring-accent outline-none disabled:opacity-50"
                           />
@@ -1291,7 +1358,10 @@ export const SettingsView: React.FC = () => {
                             </button>
                           </div>
                           <textarea
-                            rows={2}
+                            ref={(el) => {
+                              dunningTextRefs.current[index] = el;
+                            }}
+                            rows={3}
                             value={level.text}
                             onChange={(e) => updateDunningLevel(index, 'text', e.target.value)}
                             className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm font-medium focus:ring-2 focus:ring-accent outline-none resize-none"
@@ -1308,7 +1378,7 @@ export const SettingsView: React.FC = () => {
                                 <button
                                   key={ph.code}
                                   onClick={() => {
-                                    const textarea = document.querySelector(`textarea[value="${level.text}"]`) as HTMLTextAreaElement;
+                                    const textarea = dunningTextRefs.current[index];
                                     if (textarea) {
                                       const start = textarea.selectionStart;
                                       const end = textarea.selectionEnd;
@@ -1364,22 +1434,12 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {/* Master Enable/Disable Toggle */}
-              <div
-                className="bg-white border-2 border-gray-100 rounded-3xl p-6 hover:border-black transition-colors cursor-pointer"
-                onClick={() => updateAutomation('recurringEnabled', !settings.automation.recurringEnabled)}
-              >
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${settings.automation.recurringEnabled ? 'bg-black border-black' : 'border-gray-300'}`}
-                  >
-                    {settings.automation.recurringEnabled && <CheckCircle size={14} className="text-accent" />}
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-sm">Automatische Generierung aktivieren</h4>
-                    <p className="text-xs text-gray-500 mt-1">Abo-Rechnungen werden automatisch zum festgelegten Zeitpunkt erstellt</p>
-                  </div>
-                </div>
-              </div>
+              <ToggleCard
+                checked={settings.automation.recurringEnabled}
+                onChange={(v) => updateAutomation('recurringEnabled', v)}
+                title="Automatische Generierung aktivieren"
+                description="Abo-Rechnungen werden automatisch zum festgelegten Zeitpunkt erstellt"
+              />
 
               {/* Automation Settings Card (only when enabled) */}
               {settings.automation.recurringEnabled && (
@@ -1394,7 +1454,7 @@ export const SettingsView: React.FC = () => {
                     <input
                       type="time"
                       value={settings.automation?.recurringRunTime ?? '03:00'}
-                      onChange={(e) => updateAutomation('recurringRunTime', e.target.value)}
+                      onChange={(e) => e.target.value && updateAutomation('recurringRunTime', e.target.value)}
                       className="w-48 bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm font-bold focus:ring-2 focus:ring-accent outline-none"
                     />
                     <p className="text-xs text-gray-500 mt-2">
@@ -1438,24 +1498,12 @@ export const SettingsView: React.FC = () => {
               <p className="text-gray-500 text-sm">Steuerliche Einstellungen und Standardtexte.</p>
             </div>
 
-            <div
-              className="bg-white border-2 border-gray-100 rounded-3xl p-6 hover:border-black transition-colors cursor-pointer"
-              onClick={() => updateNested('legal', 'smallBusinessRule', !settings.legal.smallBusinessRule)}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${settings.legal.smallBusinessRule ? 'bg-black border-black' : 'border-gray-300'}`}
-                  >
-                    {settings.legal.smallBusinessRule && <CheckCircle size={14} className="text-accent" />}
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-sm">Kleinunternehmerregelung anwenden</h4>
-                    <p className="text-xs text-gray-500 mt-1">Keine Umsatzsteuerberechnung gem. § 19 UStG.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <ToggleCard
+              checked={settings.legal.smallBusinessRule}
+              onChange={(v) => updateNested('legal', 'smallBusinessRule', v)}
+              title="Kleinunternehmerregelung anwenden"
+              description="Keine Umsatzsteuerberechnung gem. § 19 UStG."
+            />
 
             <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
               <div className="flex items-start justify-between gap-4">
@@ -1480,14 +1528,13 @@ export const SettingsView: React.FC = () => {
                 {[0, 1, 2, 3].map((idx) => (
                   <div key={idx}>
                     <label className="block text-xs font-bold text-gray-500 mb-1">Grenze {idx + 1} (€)</label>
-                    <input
-                      type="number"
-                      min={0}
+                    <NumberInput
                       step={500}
-                      value={revenueAlerts.thresholds[idx] ?? ''}
-                      onChange={(e) => {
-                        const next = [...revenueAlerts.thresholds];
-                        next[idx] = Math.max(0, Number(e.target.value) || 0);
+                      value={revenueAlerts.thresholds[idx] ?? 0}
+                      onValueChange={(v) => {
+                        const stored = revenueAlerts.thresholds;
+                        const next = Array.from({ length: Math.max(4, stored.length) }, (_, i) => stored[i] ?? 0);
+                        next[idx] = v;
                         updateRevenueAlerts({ thresholds: next });
                       }}
                       className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
@@ -1500,15 +1547,11 @@ export const SettingsView: React.FC = () => {
                   <label htmlFor="monthly-revenue-limit" className="block text-xs font-bold text-gray-500 mb-1">
                     Monatsgrenze (€)
                   </label>
-                  <input
+                  <NumberInput
                     id="monthly-revenue-limit"
-                    type="number"
-                    min={0}
                     step={50}
                     value={settings.dashboard.monthlyRevenueLimit}
-                    onChange={(e) =>
-                      updateNested('dashboard', 'monthlyRevenueLimit', Math.max(0, Number(e.target.value) || 0))
-                    }
+                    onValueChange={(v) => updateNested('dashboard', 'monthlyRevenueLimit', v)}
                     className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
                   />
                 </div>
@@ -1518,43 +1561,30 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
 
-            <div
-              className="bg-white border-2 border-gray-100 rounded-3xl p-6 hover:border-black transition-colors cursor-pointer"
-              onClick={() => updateNested('eInvoice', 'enabled', !settings.eInvoice.enabled)}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${settings.eInvoice.enabled ? 'bg-black border-black' : 'border-gray-300'}`}
-                  >
-                    {settings.eInvoice.enabled && <CheckCircle size={14} className="text-accent" />}
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-sm">ZUGFeRD Export für Rechnungen aktivieren</h4>
-                    <p className="text-xs text-gray-500 mt-1">
-                      Exportiert Rechnungen als ZUGFeRD EN16931 (Profil {settings.eInvoice.profile}, Version {settings.eInvoice.version}).
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <ToggleCard
+              checked={settings.eInvoice.enabled}
+              onChange={(v) => updateNested('eInvoice', 'enabled', v)}
+              title="ZUGFeRD-Export für Rechnungen aktivieren"
+              description={`Exportiert Rechnungen als ZUGFeRD EN16931 (Profil ${settings.eInvoice.profile}, Version ${settings.eInvoice.version}).`}
+            />
 
             <div className="grid grid-cols-2 gap-6">
               <div className={settings.legal.smallBusinessRule ? 'opacity-30 pointer-events-none' : ''}>
                 <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Standard Umsatzsteuer (%)</label>
-                <input
-                  type="number"
+                <NumberInput
+                  max={100}
+                  step="any"
                   value={settings.legal.defaultVatRate}
-                  onChange={(e) => updateNested('legal', 'defaultVatRate', parseFloat(e.target.value))}
+                  onValueChange={(v) => updateNested('legal', 'defaultVatRate', v)}
                   className="w-full bg-gray-50 border-gray-200 rounded-xl p-4 font-bold text-gray-900 focus:ring-2 focus:ring-accent outline-none transition-shadow"
                 />
               </div>
               <div>
                 <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Zahlungsziel (Tage)</label>
-                <input
-                  type="number"
+                <NumberInput
+                  integer
                   value={settings.legal.paymentTermsDays}
-                  onChange={(e) => updateNested('legal', 'paymentTermsDays', parseInt(e.target.value))}
+                  onValueChange={(v) => updateNested('legal', 'paymentTermsDays', v)}
                   className="w-full bg-gray-50 border-gray-200 rounded-xl p-4 font-bold text-gray-900 focus:ring-2 focus:ring-accent outline-none transition-shadow"
                 />
               </div>
@@ -1610,13 +1640,13 @@ export const SettingsView: React.FC = () => {
         return (
           <div className="max-w-2xl space-y-8 animate-enter">
             <div>
-              <h3 className="text-xl font-bold mb-1">Offer Portal</h3>
+              <h3 className="text-xl font-bold mb-1">Angebotsportal</h3>
               <p className="text-gray-500 text-sm">Angebotslinks veröffentlichen und Status synchronisieren.</p>
             </div>
 
             <div className="bg-white border-2 border-gray-100 rounded-3xl p-6 space-y-6">
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Portal Base URL</label>
+                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Portal-Adresse (URL)</label>
                 <input
                   type="text"
                   value={settings.portal.baseUrl}
@@ -1628,7 +1658,7 @@ export const SettingsView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">Publish API Key (optional)</label>
+                <label className="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wide">API-Schlüssel (optional)</label>
                 <input
                   type="password"
                   value={portalApiKey}
@@ -1638,8 +1668,8 @@ export const SettingsView: React.FC = () => {
                   }}
                   placeholder={
                     portalApiKeyConfigured
-                      ? '(gespeichert im OS Keychain, zum Ersetzen eingeben)'
-                      : '(im OS Keychain gespeichert)'
+                      ? '•••••••• (gespeichert, zum Ersetzen eingeben)'
+                      : 'Wird im System-Schlüsselbund gespeichert'
                   }
                   className="w-full bg-gray-50 border-gray-200 rounded-xl p-4 font-bold text-gray-900 focus:ring-2 focus:ring-accent outline-none transition-shadow"
                 />
@@ -1651,7 +1681,7 @@ export const SettingsView: React.FC = () => {
                     try {
                       setPortalTestStatus('Prüfe Verbindung...');
                       const baseUrl = settings.portal.baseUrl.trim();
-                      if (!baseUrl) throw new Error('Base URL fehlt');
+                      if (!baseUrl) throw new Error('Portal-Adresse fehlt');
                       const res = await ipc.portal.health({ baseUrl });
                       setPortalTestStatus(res.ok ? `OK (${res.ts})` : 'Fehler');
                     } catch (e) {
@@ -1757,11 +1787,17 @@ export const SettingsView: React.FC = () => {
                   }}
                   className="px-5 py-3 rounded-xl font-bold bg-white border border-gray-200 hover:bg-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {auditVerifying ? 'Prüfe...' : 'Verify'}
+                  {auditVerifying ? 'Prüfe...' : 'Prüfen'}
                 </button>
                 <button
                   onClick={async () => {
-                    const csv = await ipc.audit.exportCsv();
+                    let csv: string;
+                    try {
+                      csv = await ipc.audit.exportCsv();
+                    } catch (e) {
+                      alert(`Export fehlgeschlagen: ${String(e)}`);
+                      return;
+                    }
                     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');
@@ -1774,7 +1810,7 @@ export const SettingsView: React.FC = () => {
                   }}
                   className="px-5 py-3 rounded-xl font-bold bg-black text-white hover:bg-gray-800 transition-colors"
                 >
-                  Export CSV
+                  CSV exportieren
                 </button>
               </div>
               </div>
@@ -1896,21 +1932,21 @@ export const SettingsView: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-bold text-gray-500 mb-1">Aufbewahrung (Anzahl)</label>
-                    <input
-                      type="number"
+                    <NumberInput
+                      integer
                       min={1}
+                      max={1000}
                       value={settings.backup?.retentionCount ?? 10}
-                      onChange={(e) => updateBackup({ retentionCount: Math.max(1, Number(e.target.value) || 1) })}
+                      onValueChange={(v) => updateBackup({ retentionCount: v })}
                       className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-gray-500 mb-1">Mindestabstand (Std., 0 = immer)</label>
-                    <input
-                      type="number"
-                      min={0}
+                    <NumberInput
+                      max={8760}
                       value={settings.backup?.minIntervalHours ?? 0}
-                      onChange={(e) => updateBackup({ minIntervalHours: Math.max(0, Number(e.target.value) || 0) })}
+                      onValueChange={(v) => updateBackup({ minIntervalHours: v })}
                       className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm font-medium outline-none focus:ring-2 focus:ring-accent"
                     />
                   </div>
@@ -1973,7 +2009,7 @@ export const SettingsView: React.FC = () => {
                       />
                     </div>
                     <p className="text-xs text-gray-400">
-                      Passwort wird im System-Keychain gespeichert. Tipp: ein App-Passwort statt des Hauptpassworts verwenden.
+                      Passwort wird im System-Schlüsselbund gespeichert. Tipp: ein App-Passwort statt des Hauptpassworts verwenden.
                     </p>
                   </div>
                 )}
@@ -2006,7 +2042,7 @@ export const SettingsView: React.FC = () => {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    disabled={backupBusy !== null}
+                    disabled={isDirty || backupBusy !== null}
                     onClick={async () => {
                       setBackupBusy('run');
                       setBackupMessage(null);
@@ -2027,6 +2063,7 @@ export const SettingsView: React.FC = () => {
                         setBackupMessage({ ok: false, text: `Backup fehlgeschlagen: ${String(e)}` });
                       } finally {
                         setBackupBusy(null);
+                        void queryClient.invalidateQueries({ queryKey: ['settings'] });
                       }
                     }}
                     className="px-5 py-3 rounded-xl font-bold bg-black text-white hover:bg-gray-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -2035,7 +2072,7 @@ export const SettingsView: React.FC = () => {
                   </button>
                   {settings.backup?.target !== 'local' && (
                     <button
-                      disabled={backupBusy !== null}
+                      disabled={isDirty || backupBusy !== null}
                       onClick={async () => {
                         setBackupBusy('test');
                         setBackupMessage(null);
@@ -2057,9 +2094,7 @@ export const SettingsView: React.FC = () => {
                     </button>
                   )}
                 </div>
-                <p className="text-xs text-gray-400">
-                  Hinweis: Einstellungen zuerst speichern, dann „Jetzt sichern" bzw. „Verbindung testen".
-                </p>
+                {isDirty && <p className="text-xs text-gray-500">Bitte zuerst die Einstellungen speichern.</p>}
 
                 {backupMessage && (
                   <div
@@ -2074,7 +2109,7 @@ export const SettingsView: React.FC = () => {
                 {settings.backup?.lastStatus && (
                   <p className="text-xs text-gray-500">
                     Letztes Backup: {new Date(settings.backup.lastStatus.at).toLocaleString('de-DE')}
-                    {settings.backup.lastStatus.offsite ? ` · Offsite: ${settings.backup.lastStatus.offsite}` : ''}
+                    {settings.backup.lastStatus.offsite ? ` · Offsite: ${OFFSITE_LABELS[settings.backup.lastStatus.offsite]}` : ''}
                     {settings.backup.lastStatus.error ? ` · ${settings.backup.lastStatus.error}` : ''}
                   </p>
                 )}
@@ -2089,20 +2124,12 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="bg-white rounded-[2.5rem] shadow-sm min-h-full flex overflow-hidden relative animate-enter">
-      
-      {/* Toast */}
-      {showSaveToast && (
-        <div className="absolute top-8 right-8 bg-black text-accent px-6 py-3 rounded-full shadow-2xl flex items-center gap-3 z-50 animate-in fade-in slide-in-from-top-4">
-          <CheckCircle size={18} />
-          <span className="font-bold text-sm">Einstellungen gespeichert!</span>
-        </div>
-      )}
-
+    <div ref={containerRef} className="bg-white rounded-[2.5rem] shadow-sm min-h-full flex relative animate-enter">
       {/* Sidebar Navigation */}
-      <div className="w-72 bg-gray-50 border-r border-gray-100 p-8 flex flex-col">
-        <h2 className="text-2xl font-black mb-8">Einstellungen</h2>
-        <nav className="space-y-5">
+      <div className="w-72 shrink-0 bg-gray-50 border-r border-gray-100 rounded-l-[2.5rem]">
+       <div className="sticky -top-4 md:-top-8 max-h-[calc(100vh-8rem)] overflow-y-auto scrollbar-hide p-6">
+        <h2 className="text-2xl font-black mb-5 px-1">Einstellungen</h2>
+        <nav className="space-y-4">
           {navGroups.map((group) => (
             <div key={group.label}>
               <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 px-1">{group.label}</p>
@@ -2113,8 +2140,8 @@ export const SettingsView: React.FC = () => {
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setActiveTab(item.id as any)}
-                      className={`w-full text-left p-3 rounded-2xl flex items-center gap-3 transition-all duration-200 group ${
+                      onClick={() => selectTab(item.id as SettingsTab)}
+                      className={`w-full text-left p-2 rounded-2xl flex items-center gap-3 transition-all duration-200 group ${
                         isActive
                           ? 'bg-white shadow-md ring-1 ring-black/5'
                           : 'hover:bg-white hover:shadow-sm'
@@ -2140,36 +2167,51 @@ export const SettingsView: React.FC = () => {
             </div>
           ))}
         </nav>
-        
-        <div className="mt-auto">
-             <div className="bg-accent/20 p-4 rounded-2xl border border-accent/50">
-                 <div className="flex items-start gap-3">
-                     <AlertCircle size={18} className="text-black shrink-0 mt-0.5" />
-                     <p className="text-xs text-black/80 font-medium">Alle Änderungen wirken sich sofort auf neue Dokumente aus.</p>
-                 </div>
-             </div>
-        </div>
+       </div>
       </div>
 
       {/* Main Content Form */}
-      <div className="flex-1 flex flex-col h-full">
-         <div className="flex-1 overflow-y-auto p-8 lg:p-12">
+      <div className="flex-1 min-w-0 flex flex-col">
+         <div className="flex-1 p-8 lg:p-12">
 
             {renderActiveTab()}
             
          </div>
 
-         {/* Footer Actions */}
-         <div className="p-8 border-t border-gray-100 flex justify-end bg-white rounded-b-[2.5rem]">
-             <button 
-                onClick={handleSave}
-                className="bg-black text-accent px-8 py-3 rounded-xl font-bold text-sm hover:scale-105 active:scale-95 transition-all flex items-center gap-2 shadow-xl shadow-black/10"
+         {/* Footer Actions: always visible, with the save result next to the button.
+             The negative offset covers the padding of the scrolling <main>. */}
+         <div className="sticky -bottom-4 md:-bottom-8 z-20 px-8 py-4 border-t border-gray-100 flex items-center justify-end gap-4 bg-white rounded-br-[2.5rem]">
+             <div role="status" aria-live="polite" className="min-w-0 text-sm font-bold">
+               {saveStatus ? (
+                 <span className={`flex items-center gap-2 ${saveStatus.ok ? 'text-success' : 'text-error'}`}>
+                   {saveStatus.ok ? <CheckCircle size={18} className="shrink-0" /> : <AlertTriangle size={18} className="shrink-0" />}
+                   {saveStatus.text}
+                 </span>
+               ) : (
+                 isDirty && <span className="text-gray-500">Ungespeicherte Änderungen</span>
+               )}
+             </div>
+             <button
+                onClick={() => void handleSave()}
+                disabled={saving || loadedSettings === undefined}
+                className="shrink-0 bg-black text-accent px-8 py-3 rounded-xl font-bold text-sm hover:bg-gray-800 active:scale-95 transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
              >
                  <Save size={18} />
-                 Einstellungen speichern
+                 {saving ? 'Speichert…' : 'Einstellungen speichern'}
              </button>
          </div>
       </div>
+
+      {blocker.status === 'blocked' && (
+        <UnsavedChangesDialog
+          saving={saving}
+          onCancel={blocker.reset}
+          onDiscard={blocker.proceed}
+          onSave={() => {
+            void handleSave().then((saved) => (saved ? blocker.proceed() : blocker.reset()));
+          }}
+        />
+      )}
 
       {/* Dunning Result Modal */}
       <DunningResultModal

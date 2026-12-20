@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -69,6 +69,8 @@ let dbReady = false;
 let storageLocked = false;
 let portalSyncStop: (() => void) | null = null;
 let mainWindow: BrowserWindow | null = null;
+// Set once the app is quitting: unsaved edits no longer hold the window open.
+let isQuitting = false;
 
 initNotificationPush(() => mainWindow);
 
@@ -102,6 +104,24 @@ const createWindow = async () => {
     if (mainWindow === win) {
       mainWindow = null;
     }
+  });
+
+  // The renderer reports unsaved changes through beforeunload; without this
+  // handler Electron would silently ignore the close button.
+  win.webContents.on('will-prevent-unload', (event) => {
+    const leave =
+      isQuitting ||
+      dialog.showMessageBoxSync(win, {
+        type: 'warning',
+        title: 'Ungespeicherte Änderungen',
+        message: 'Es gibt ungespeicherte Änderungen.',
+        detail: 'Beim Schließen gehen sie verloren.',
+        buttons: ['Zurück', 'Verwerfen und schließen'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      }) === 1;
+    if (leave) event.preventDefault();
   });
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL || process.env.ELECTRON_RENDERER_URL;
@@ -532,6 +552,7 @@ app.on('window-all-closed', () => {
 let backupOnExitDone = false;
 
 app.on('before-quit', (event) => {
+  isQuitting = true;
   stopBackgroundJobs();
   // Decrypted viewer copies must not outlive the app.
   cleanupViewerCopies();
