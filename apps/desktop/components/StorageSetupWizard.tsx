@@ -153,7 +153,8 @@ export const StorageSetupWizard: React.FC<StorageSetupWizardProps> = ({ status, 
               <div>
                 <h3 className="text-base font-semibold text-foreground">Daten verschlüsseln (empfohlen)</h3>
                 <p className="mt-1 text-sm text-muted">
-                  Kann auch später unter Einstellungen → System → Verschlüsselung eingeschaltet werden.
+                  Optional mit App-Passwort: Billme fragt dann bei jedem Start nach dem Passwort. Beides lässt sich
+                  auch später unter Einstellungen → System → Verschlüsselung &amp; App-Passwort einschalten.
                 </p>
               </div>
               <EncryptionPanel />

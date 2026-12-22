@@ -129,6 +129,9 @@ test('closing the window with unsaved changes asks first', async () => {
 
 test('main navigation fits the smallest window', async () => {
   const { app, page } = desktop;
+  // Checks exact CSS widths: no automatic zoom (small CI screens would get it).
+  await invokeDesktopIpc(page, 'window:setZoom', { preference: 1 });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].unmaximize());
   for (const width of [1024, 1280]) {
     await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 800), width);
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
