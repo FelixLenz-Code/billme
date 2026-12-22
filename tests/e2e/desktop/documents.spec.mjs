@@ -43,3 +43,30 @@ test('opens a document and converts an accepted offer to an invoice', async () =
   const createdInvoice = invoicesAfter.find((invoice) => !invoiceIdsBefore.has(invoice.id));
   expect(createdInvoice?.clientId).toBe(acceptedOffer.clientId);
 });
+
+test('new invoice: service period shows the date month, number fields can be cleared', async () => {
+  const { page, baseUrl } = desktop;
+  await page.goto(appUrl(baseUrl, '/documents'));
+  await page.getByTitle('Neue Rechnung').click();
+  await expect(page).toHaveURL(/#\/documents\/edit/);
+
+  // Empty service period: the field shows the month the document prints.
+  const today = new Date().toISOString().slice(0, 7);
+  await expect(page.getByLabel('Leistungszeitraum')).toHaveValue(today);
+  await expect(page.getByText('Monat des Rechnungsdatums')).toBeVisible();
+  await page.getByLabel('Leistungszeitraum').fill('2026-03');
+  await expect(page.getByLabel('Leistungszeitraum')).toHaveValue('2026-03');
+  await expect(page.getByText('Monat des Rechnungsdatums')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Neu', exact: true }).click();
+  const price = page.locator('label', { hasText: 'Einzel (€)' }).last().locator('xpath=following-sibling::input');
+  await price.fill('0');
+  // A lone 0 can be deleted …
+  await price.press('Backspace');
+  await expect(price).toHaveValue('');
+  // … and replaced by another number.
+  await price.pressSequentially('85');
+  await expect(price).toHaveValue('85');
+  await price.blur();
+  await expect(price).toHaveValue('85');
+});

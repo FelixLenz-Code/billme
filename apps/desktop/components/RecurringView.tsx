@@ -1,5 +1,6 @@
 import { Button } from '@billme/ui';
 import React, { useState } from 'react';
+import { NumberInput } from './NumberInput';
 import {
     Repeat, Calendar, Play, Pause, Plus, Trash2,
     CheckCircle, AlertCircle, Edit3, X, Clock,
@@ -360,20 +361,22 @@ export const RecurringView: React.FC = () => {
                                             <div className="grid grid-cols-3 gap-2">
                                                 <div>
                                                     <label className="text-[10px] text-gray-400 font-bold uppercase">Menge</label>
-                                                    <input 
-                                                        type="number" 
+                                                    <NumberInput
                                                         className="w-full bg-white border border-gray-200 rounded p-2 text-sm outline-none"
                                                         value={item.quantity}
-                                                        onChange={e => handleItemChange(idx, 'quantity', Number(e.target.value))}
+                                                        min={-Number.MAX_SAFE_INTEGER}
+                                                        step="any"
+                                                        onValueChange={v => handleItemChange(idx, 'quantity', v)}
                                                     />
                                                 </div>
                                                 <div>
                                                     <label className="text-[10px] text-gray-400 font-bold uppercase">Preis (€)</label>
-                                                    <input 
-                                                        type="number" 
+                                                    <NumberInput
                                                         className="w-full bg-white border border-gray-200 rounded p-2 text-sm outline-none"
                                                         value={item.price}
-                                                        onChange={e => handleItemChange(idx, 'price', Number(e.target.value))}
+                                                        min={-Number.MAX_SAFE_INTEGER}
+                                                        step="any"
+                                                        onValueChange={v => handleItemChange(idx, 'price', v)}
                                                     />
                                                 </div>
                                                 <div className="text-right">

@@ -1,4 +1,5 @@
 import type { AppSettings, Invoice } from '../../types';
+import { toServiceMonth } from '@billme/desktop-utils/formatters';
 import {
   getDefaultTaxRate,
   getInvoiceTaxExemptionReason,
@@ -201,7 +202,7 @@ export const normalizeInvoiceForEinvoice = (
   const grandTotal = round2(lineNetTotal + taxTotal);
 
   const billingPeriod = (() => {
-    const m = /^(\d{4})-(\d{2})/.exec(invoice.servicePeriod ?? '');
+    const m = /^(\d{4})-(\d{2})/.exec(toServiceMonth(invoice.servicePeriod));
     if (!m) return undefined;
     const year = Number(m[1]);
     const month = Number(m[2]);

@@ -31,3 +31,24 @@ export const formatCurrency = (amount: number): string => {
 export const formatDate = (dateString: string): string => {
   return new Date(dateString).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 };
+
+// Leistungszeitraum als Monatswert "YYYY-MM" (Format des Monats-Pickers).
+// Versteht "YYYY-MM", ein ISO-Datum, "MM.YYYY", "MM/YYYY" und "TT.MM.YYYY"
+// (ältere Dokumente); sonst ''.
+export const toServiceMonth = (value?: string | null): string => {
+  const text = (value ?? '').trim();
+  let year: string | undefined;
+  let month: string | undefined;
+  const iso = /^(\d{4})-(\d{1,2})(?:$|-)/.exec(text);
+  const german = /^(?:\d{1,2}\.)?(\d{1,2})[./](\d{4})$/.exec(text);
+  if (iso) [, year, month] = iso;
+  else if (german) [, month, year] = german;
+  if (!year || !month) return '';
+  const m = Number(month);
+  if (m < 1 || m > 12) return '';
+  return `${year}-${String(m).padStart(2, '0')}`;
+};
+
+// Leistungszeitraum des Dokuments: eigener Wert, sonst Monat des Rechnungsdatums.
+export const effectiveServiceMonth = (invoice: { servicePeriod?: string; date?: string }): string =>
+  toServiceMonth(invoice.servicePeriod) || toServiceMonth(invoice.date);

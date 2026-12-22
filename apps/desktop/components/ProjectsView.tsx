@@ -1,5 +1,6 @@
 import { Button } from '@billme/ui';
 import React from 'react';
+import { NumberInput } from './NumberInput';
 import { Archive, Edit3, Plus, Search, X } from 'lucide-react';
 import { useNavigate } from '@tanstack/react-router';
 import { v4 as uuidv4 } from 'uuid';
@@ -317,10 +318,9 @@ export const ProjectsView: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-bold text-gray-500 mb-1">Budget</label>
-                <input
-                  type="number"
+                <NumberInput
                   value={draft.budget ?? 0}
-                  onChange={(e) => setDraft({ ...draft, budget: Number(e.target.value) })}
+                  onValueChange={(v) => setDraft({ ...draft, budget: v })}
                   className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-medium focus:ring-2 focus:ring-accent outline-none"
                 />
               </div>

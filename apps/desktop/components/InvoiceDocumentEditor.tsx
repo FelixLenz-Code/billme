@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { NumberInput } from './NumberInput';
 import type { AppSettings, Article, Client, Invoice, InvoiceElement, InvoiceItem } from '../types';
 import { CanvasElement } from './CanvasElement';
 import { INITIAL_INVOICE_TEMPLATE, INITIAL_OFFER_TEMPLATE, A4_WIDTH_PX, A4_HEIGHT_PX } from '../constants';
@@ -13,6 +14,7 @@ import { useClientsQuery } from '../hooks/useClients';
 import { useArticlesQuery } from '../hooks/useArticles';
 import { useProjectsQuery } from '../hooks/useProjects';
 import { formatAddressMultiline } from '../utils/formatters';
+import { effectiveServiceMonth, toServiceMonth } from '../utils/placeholders';
 import { useUiStore } from '../state/uiStore';
 import {
   calculateInvoiceTaxSnapshot,
@@ -332,13 +334,18 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
                             />
                         </div>
                         <div>
-                            <label className="block text-xs font-bold text-gray-500 mb-1">Leistungszeitraum</label>
+                            <label htmlFor="service-period" className="block text-xs font-bold text-gray-500 mb-1">Leistungszeitraum</label>
+                            {/* Same value as on the document: own month, else the month of the date. */}
                             <input
+                                id="service-period"
                                 type="month"
-                                value={(formData.servicePeriod || '').slice(0, 7)}
+                                value={effectiveServiceMonth(formData)}
                                 onChange={e => setFormData({...formData, servicePeriod: e.target.value})}
                                 className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 text-sm font-medium focus:ring-2 focus:ring-accent outline-none"
                             />
+                            {!toServiceMonth(formData.servicePeriod) && (
+                                <p className="mt-1 text-[10px] text-gray-400">Monat des Rechnungsdatums</p>
+                            )}
                         </div>
                         <div>
                             <label className="block text-xs font-bold text-gray-500 mb-1">Fälligkeit</label>
@@ -508,19 +515,21 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
                                 <div className="grid grid-cols-4 gap-2">
                                     <div>
                                         <label className="text-[10px] text-gray-400 font-medium">Menge</label>
-                                        <input 
-                                            type="number"
+                                        <NumberInput
                                             value={item.quantity}
-                                            onChange={e => handleItemChange(idx, 'quantity', Number(e.target.value))}
+                                            min={-Number.MAX_SAFE_INTEGER}
+                                            step="any"
+                                            onValueChange={v => handleItemChange(idx, 'quantity', v)}
                                             className="w-full bg-gray-50 rounded-lg px-2 py-1 text-sm outline-none"
                                         />
                                     </div>
                                     <div>
                                         <label className="text-[10px] text-gray-400 font-medium">Einzel (€)</label>
-                                        <input 
-                                            type="number"
+                                        <NumberInput
                                             value={item.price}
-                                            onChange={e => handleItemChange(idx, 'price', Number(e.target.value))}
+                                            min={-Number.MAX_SAFE_INTEGER}
+                                            step="any"
+                                            onValueChange={v => handleItemChange(idx, 'price', v)}
                                             className="w-full bg-gray-50 rounded-lg px-2 py-1 text-sm outline-none"
                                         />
                                     </div>

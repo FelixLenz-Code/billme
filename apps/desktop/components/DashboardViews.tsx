@@ -1,5 +1,6 @@
 
 import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import { NumberInput } from './NumberInput';
 import { createPortal } from 'react-dom';
 import {
     Euro, TrendingUp, TrendingDown, Users, Clock, Plus, ArrowRight, FileText,
@@ -122,13 +123,12 @@ const DashboardSettingsPopover: React.FC<{
             {fields.map((f) => (
               <div key={f.key}>
                 <label className="block text-[10px] font-bold text-gray-500 uppercase tracking-wider mb-1">{f.label}</label>
-                <input
-                  type="number"
+                <NumberInput
                   min={f.min ?? 1}
                   max={f.max}
                   step={f.step ?? 1}
                   value={draft[f.key] ?? 0}
-                  onChange={(e) => setDraft({ ...draft, [f.key]: Number(e.target.value) })}
+                  onValueChange={(v) => setDraft({ ...draft, [f.key]: v })}
                   className="w-full bg-gray-100 border border-gray-300 rounded-xl px-3 py-2 text-sm font-mono font-bold text-gray-900 outline-none focus:ring-2 focus:ring-accent focus:border-accent"
                 />
               </div>

@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { NumberInput } from './NumberInput';
 import {
   Search, Plus, Package, Edit3, Trash2, Tag,
   Euro, LayoutGrid, List, Check, X,
@@ -602,10 +603,10 @@ export const ArticlesView: React.FC = () => {
                             <div>
                                 <label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Preis (Netto) <span className="text-error">*</span></label>
                                 <div className="relative">
-                                    <input 
-                                        type="number" 
-                                        value={formData.price}
-                                        onChange={(e) => setFormData({...formData, price: Number(e.target.value)})}
+                                    <NumberInput
+                                        value={Number(formData.price)}
+                                        min={-Number.MAX_SAFE_INTEGER}
+                                        onValueChange={(v) => setFormData({...formData, price: v})}
                                         className={`w-full bg-gray-50 border rounded-xl p-3 text-sm font-bold focus:ring-2 focus:ring-accent outline-none transition-shadow ${Number(formData.price) < 0 ? 'border-error/30 text-error' : 'border-gray-200'}`}
                                         step="0.01"
                                     />
