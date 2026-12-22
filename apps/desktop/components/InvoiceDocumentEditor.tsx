@@ -4,7 +4,10 @@ import { NumberInput } from './NumberInput';
 import type { AppSettings, Article, Client, Invoice, InvoiceElement, InvoiceItem } from '../types';
 import { CanvasElement } from './CanvasElement';
 import { INITIAL_INVOICE_TEMPLATE, INITIAL_OFFER_TEMPLATE, A4_WIDTH_PX, A4_HEIGHT_PX } from '../constants';
-import { ArrowLeft, Save, Plus, Trash2, Calendar, User, FileText, Calculator, Euro, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ArrowLeft, Save, Plus, Trash2, Calendar, User, FileText, Calculator, Euro, PanelLeftClose, PanelLeftOpen, ZoomIn, ZoomOut, Maximize, MoveHorizontal } from 'lucide-react';
+import { PREVIEW_MAX_ZOOM, PREVIEW_MIN_ZOOM, usePreviewZoom } from '../hooks/usePreviewZoom';
+
+const zoomButton = 'w-8 h-8 rounded-lg flex items-center justify-center text-gray-600 hover:bg-gray-100 hover:text-black transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
 import { MOCK_SETTINGS } from '../data/mockData';
 import { ElementType } from '../types';
 import { getPreviewElements } from '../utils/documentPreview';
@@ -46,6 +49,7 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
   const formatCurrency = (amount: number) => currencyFormatter.format(amount);
   const [formData, setFormData] = useState<Invoice>(invoice);
   const sidebarCollapsed = useUiStore((s) => s.editorSidebarCollapsed);
+  const previewZoom = usePreviewZoom({ width: A4_WIDTH_PX, height: A4_HEIGHT_PX });
   const setSidebarCollapsed = useUiStore((s) => s.setEditorSidebarCollapsed);
   const { data: clients = [] } = useClientsQuery();
   const { data: articles = [] } = useArticlesQuery();
@@ -450,17 +454,18 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
 
                 {/* Items */}
                 <div className="space-y-4 animate-enter" style={{ animationDelay: '200ms' }}>
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900 uppercase tracking-wide">
                             <Calculator size={16} className="text-accent fill-black" />
                             Positionen
                         </h3>
-                        <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                            <div className="flex items-center gap-1 min-w-0">
                                 <select
                                     value={articleToAddId}
                                     onChange={(e) => setArticleToAddId(e.target.value)}
-                                    className="bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold outline-none focus:ring-2 focus:ring-accent"
+                                    aria-label="Artikel wählen"
+                                    className="min-w-0 max-w-[10rem] truncate bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-xs font-bold outline-none focus:ring-2 focus:ring-accent"
                                 >
                                     <option value="">Artikel wählen...</option>
                                     {articles.map((a) => (
@@ -604,7 +609,7 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
         </div>
 
         {/* Right Area: Live Preview */}
-        <div className="flex-1 bg-[#555] overflow-auto flex justify-center p-8 relative">
+        <div className="flex-1 min-w-0 bg-[#555] relative">
             {/* Sidebar toggle */}
             <button
               onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
@@ -613,22 +618,52 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
             >
               {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
-            <div className="flex flex-col items-center">
+
+            {/* Zoom controls */}
+            <div
+              role="toolbar"
+              aria-label="Zoom der Vorschau"
+              className="absolute bottom-6 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 bg-white p-1 rounded-xl border border-gray-200 shadow-lg"
+            >
+              <button onClick={() => previewZoom.zoomBy(-1)} disabled={previewZoom.zoom <= PREVIEW_MIN_ZOOM} className={zoomButton} title="Verkleinern (Strg+Mausrad)" aria-label="Verkleinern">
+                <ZoomOut size={16} />
+              </button>
+              <button onClick={() => previewZoom.setMode(1)} className="text-xs font-mono w-14 text-center py-2 rounded-lg hover:bg-gray-100" title="Auf 100 % setzen" aria-label="Zoom auf 100 % setzen">
+                {Math.round(previewZoom.zoom * 100)}%
+              </button>
+              <button onClick={() => previewZoom.zoomBy(1)} disabled={previewZoom.zoom >= PREVIEW_MAX_ZOOM} className={zoomButton} title="Vergrößern (Strg+Mausrad)" aria-label="Vergrößern">
+                <ZoomIn size={16} />
+              </button>
+              <div className="w-px h-5 bg-gray-200 mx-1" />
+              <button onClick={() => previewZoom.setMode('width')} aria-pressed={previewZoom.mode === 'width'} className={`${zoomButton} ${previewZoom.mode === 'width' ? 'bg-gray-100 text-black' : ''}`} title="Seitenbreite" aria-label="Seitenbreite">
+                <MoveHorizontal size={16} />
+              </button>
+              <button onClick={() => previewZoom.setMode('page')} aria-pressed={previewZoom.mode === 'page'} className={`${zoomButton} ${previewZoom.mode === 'page' ? 'bg-gray-100 text-black' : ''}`} title="Ganze Seite" aria-label="Ganze Seite">
+                <Maximize size={16} />
+              </button>
+            </div>
+
+            <div ref={previewZoom.scrollRef} data-testid="preview-scroll" className="absolute inset-0 overflow-auto">
+              <div className="w-max min-w-full px-8 pt-4 pb-24 flex flex-col items-center">
                 <div className="mb-4 text-white/50 text-xs font-medium uppercase tracking-wider flex items-center gap-2">
                     Live Vorschau
                 </div>
-                
-                {/* A4 Preview - Read Only */}
+
+                {/* A4 Preview - Read Only. The outer box has the zoomed size so
+                    the scroll area matches; the page itself is scaled inside. */}
                 <div
-                    className="bg-white shadow-2xl relative transition-transform origin-top"
+                    data-preview-page
+                    className="relative shrink-0 shadow-2xl"
+                    style={{ width: `${A4_WIDTH_PX * previewZoom.zoom}px`, height: `${A4_HEIGHT_PX * previewZoom.zoom}px` }}
+                >
+                  <div
+                    className="bg-white absolute top-0 left-0 origin-top-left"
                     style={{
                         width: `${A4_WIDTH_PX}px`,
                         height: `${A4_HEIGHT_PX}px`,
-                        minWidth: `${A4_WIDTH_PX}px`,
-                        minHeight: `${A4_HEIGHT_PX}px`,
-                        transform: 'scale(0.9)'
+                        transform: `scale(${previewZoom.zoom})`,
                     }}
-                >
+                  >
                     {previewElements.map((el) => (
                         <CanvasElement
                             key={el.id}
@@ -639,7 +674,9 @@ export const InvoiceDocumentEditor: React.FC<InvoiceDocumentEditorProps> = ({
                             readOnly={true} // Crucial: disables dragging/editing in preview
                         />
                     ))}
+                  </div>
                 </div>
+              </div>
             </div>
         </div>
     </div>

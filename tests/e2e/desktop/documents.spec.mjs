@@ -70,3 +70,49 @@ test('new invoice: service period shows the date month, number fields can be cle
   await price.blur();
   await expect(price).toHaveValue('85');
 });
+
+test('document editor: the preview can be zoomed', async () => {
+  const { page, baseUrl } = desktop;
+  await page.goto(appUrl(baseUrl, '/documents'));
+  await page.getByTitle('Neue Rechnung').click();
+  const toolbar = page.getByRole('toolbar', { name: 'Zoom der Vorschau' });
+  const percent = toolbar.getByRole('button', { name: 'Zoom auf 100 % setzen' });
+  const pageBox = page.locator('[data-preview-page]');
+  const width = async () => (await pageBox.boundingBox()).width;
+
+  // Starts fitted to the width (pressed), at most 100 %.
+  await expect(toolbar.getByRole('button', { name: 'Seitenbreite' })).toHaveAttribute('aria-pressed', 'true');
+
+  await percent.click();
+  await expect(percent).toHaveText('100%');
+  expect(Math.round(await width())).toBe(794);
+
+  await toolbar.getByRole('button', { name: 'Vergrößern' }).click();
+  await expect(percent).toHaveText('110%');
+  expect(Math.round(await width())).toBe(Math.round(794 * 1.1));
+  await toolbar.getByRole('button', { name: 'Verkleinern' }).click();
+  await toolbar.getByRole('button', { name: 'Verkleinern' }).click();
+  await expect(percent).toHaveText('90%');
+
+  // Ctrl + mouse wheel over the preview.
+  await page.getByTestId('preview-scroll').hover();
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect(percent).toHaveText('100%');
+
+  // Zoomed in, the page scrolls instead of being cut off on the left.
+  await percent.click();
+  for (let i = 0; i < 5; i += 1) await toolbar.getByRole('button', { name: 'Vergrößern' }).click();
+  await expect(percent).toHaveText('200%');
+  const scroll = page.getByTestId('preview-scroll');
+  expect(await scroll.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await scroll.evaluate((el) => { el.scrollLeft = 0; });
+  const box = await pageBox.boundingBox();
+  const area = await scroll.boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(area.x);
+
+  await toolbar.getByRole('button', { name: 'Ganze Seite' }).click();
+  const fitted = await pageBox.boundingBox();
+  expect(fitted.height).toBeLessThanOrEqual(area.height);
+});
