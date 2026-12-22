@@ -60,6 +60,7 @@ import type { SecurityController } from './securityController';
 import { storeExportFile, writeViewerCopy } from './exportStore';
 import { ENCRYPTED_FILE_SUFFIX, decryptBuffer } from './dataCrypto';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '@billme/server-core/services';
+import type { DisplayZoom } from './displayZoom';
 
 const normalizeInvoiceTaxData = (doc: Invoice, settings: AppSettings): Invoice => {
   const taxMode = resolveInvoiceTaxMode(doc.taxMode, settings);
@@ -122,6 +123,7 @@ export const registerIpcHandlers = (
     getStorage: () => StorageController;
     getSecurity: () => SecurityController;
     getMainWindow: () => BrowserWindow | null;
+    displayZoom: DisplayZoom;
   },
 ) => {
   const requireDb = deps.requireDb;
@@ -476,6 +478,12 @@ export const registerIpcHandlers = (
     }
     return { ok: true };
   });
+
+  register(ipcMain, 'window:getZoom', () => deps.displayZoom.getState(getMainWindow()));
+
+  register(ipcMain, 'window:setZoom', ({ preference }) =>
+    deps.displayZoom.setPreference(getMainWindow(), preference),
+  );
 
   register(ipcMain, 'window:isMaximized', () => {
     const mainWindow = getMainWindow();
@@ -1024,7 +1032,9 @@ export const registerIpcHandlers = (
 
   register(ipcMain, 'security:unlock', ({ password, remember }) => getSecurity().unlock(password, remember));
 
-  register(ipcMain, 'security:enable', ({ password }) => getSecurity().enable(password));
+  register(ipcMain, 'security:enable', ({ password, askOnStart }) => getSecurity().enable(password, askOnStart));
+
+  register(ipcMain, 'security:setAskOnStart', ({ enabled }) => getSecurity().setAskOnStart(enabled));
 
   register(ipcMain, 'security:changePassword', ({ current, next }) => getSecurity().changePassword(current, next));
 

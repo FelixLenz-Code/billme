@@ -5,7 +5,9 @@ import {
   useChangePasswordMutation,
   useEnableEncryptionMutation,
   useSecurityStatusQuery,
+  useSetAskOnStartMutation,
 } from '../hooks/useSecurity';
+import { ToggleCard } from './ToggleCard';
 
 const MIN_LENGTH = 8;
 
@@ -17,6 +19,9 @@ export const EncryptionPanel: React.FC = () => {
   const { data: status } = useSecurityStatusQuery();
   const enable = useEnableEncryptionMutation();
   const change = useChangePasswordMutation();
+  const setAskOnStart = useSetAskOnStartMutation();
+  const [askOnStart, setAskOnStartChoice] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [current, setCurrent] = useState('');
@@ -53,9 +58,10 @@ export const EncryptionPanel: React.FC = () => {
       <div className="space-y-4">
         <p className="flex items-start gap-2 text-sm text-gray-600">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" />
-          Verschlüsselt Datenbank (SQLCipher, AES-256), Backups und gespeicherte PDFs mit einem Passwort. Das Passwort
-          liegt im Schlüsselbund des Systems, Billme entsperrt sich also beim Start selbst. Ohne Passwort – etwa bei
-          einer gestohlenen Platte oder einem Offsite-Backup – sind die Daten nicht lesbar.
+          Verschlüsselt Datenbank (SQLCipher, AES-256), Backups und gespeicherte PDFs mit einem Passwort. Ohne Passwort –
+          etwa bei einer gestohlenen Platte oder einem Offsite-Backup – sind die Daten nicht lesbar. Wahlweise liegt das
+          Passwort im Schlüsselbund des Systems (Billme entsperrt sich beim Start selbst) oder Billme fragt bei jedem
+          Start danach (App-Passwort).
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder={`Passwort (mind. ${MIN_LENGTH} Zeichen)`} className={inputClass} />
@@ -64,6 +70,12 @@ export const EncryptionPanel: React.FC = () => {
         {(mismatch || tooShort) && (
           <p className="text-sm text-error">{tooShort ? `Mindestens ${MIN_LENGTH} Zeichen.` : 'Die Passwörter stimmen nicht überein.'}</p>
         )}
+        <ToggleCard
+          checked={askOnStart}
+          onChange={setAskOnStartChoice}
+          title="Passwort bei jedem Start abfragen (App-Passwort)"
+          description="Billme speichert das Passwort nicht im Schlüsselbund und öffnet sich erst nach der Eingabe."
+        />
         <label className="flex items-start gap-2 rounded-2xl bg-warning-bg p-3 text-sm text-gray-900">
           <input type="checkbox" checked={noted} onChange={(e) => setNoted(e.target.checked)} className="mt-0.5 h-4 w-4 accent-black" />
           <span>
@@ -77,7 +89,7 @@ export const EncryptionPanel: React.FC = () => {
           onClick={() => {
             setError(null);
             enable.mutate(
-              { password: pw },
+              { password: pw, askOnStart },
               {
                 onSuccess: (res) => {
                   if (res.ok && res.restarting) setRestarting(true);
@@ -102,6 +114,28 @@ export const EncryptionPanel: React.FC = () => {
         Der Datenordner ist verschlüsselt (Datenbank, Backups und PDFs). Ältere Backups mit einem früheren Passwort
         lassen sich weiterhin mit diesem Passwort wiederherstellen.
       </p>
+      <ToggleCard
+        checked={status.askOnStart}
+        onChange={(enabled) => {
+          setAskError(null);
+          setAskOnStart.mutate(
+            { enabled },
+            {
+              onSuccess: (res) => {
+                if (!res.ok) setAskError(res.error ?? 'Einstellung konnte nicht geändert werden.');
+              },
+              onError: (e) => setAskError(String(e)),
+            },
+          );
+        }}
+        title="Passwort bei jedem Start abfragen (App-Passwort)"
+        description={
+          status.askOnStart
+            ? 'Billme fragt beim Start nach dem Passwort; es liegt nicht im Schlüsselbund.'
+            : 'Aus: Das Passwort liegt im Schlüsselbund des Systems und Billme entsperrt sich beim Start selbst.'
+        }
+      />
+      {askError && <p className="text-sm text-error">{askError}</p>}
       <div className="grid gap-3 sm:grid-cols-3">
         <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="Aktuelles Passwort" className={inputClass} />
         <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Neues Passwort" className={inputClass} />

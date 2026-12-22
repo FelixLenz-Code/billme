@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { Lock } from 'lucide-react';
 import { Button } from '@billme/ui';
-import { useUnlockMutation } from '../hooks/useSecurity';
+import { useSecurityStatusQuery, useUnlockMutation } from '../hooks/useSecurity';
 
 // Shown when the data folder is encrypted and the password is not (or no
-// longer) in the system keyring, e.g. on a new computer or after a restore.
+// longer) in the system keyring, e.g. on a new computer or after a restore,
+// and at every start when the app password is switched on.
 export const UnlockScreen: React.FC = () => {
   const unlock = useUnlockMutation();
+  const { data: status } = useSecurityStatusQuery();
+  const askOnStart = Boolean(status?.askOnStart);
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +18,7 @@ export const UnlockScreen: React.FC = () => {
     e.preventDefault();
     setError(null);
     unlock.mutate(
-      { password, remember },
+      { password, remember: remember && !askOnStart },
       {
         onSuccess: (res) => {
           if (!res.ok) setError(res.error ?? 'Entsperren fehlgeschlagen.');
@@ -37,7 +40,9 @@ export const UnlockScreen: React.FC = () => {
         </div>
         <h1 className="mt-5 text-2xl font-semibold">Billme entsperren</h1>
         <p className="mt-2 text-sm text-muted">
-          Der Datenordner ist verschlüsselt. Bitte das Passwort eingeben, um Kunden, Rechnungen und Angebote zu öffnen.
+          {askOnStart
+            ? 'Billme ist mit einem App-Passwort geschützt. Bitte das Passwort eingeben.'
+            : 'Der Datenordner ist verschlüsselt. Bitte das Passwort eingeben, um Kunden, Rechnungen und Angebote zu öffnen.'}
         </p>
         <input
           type="password"
@@ -47,6 +52,7 @@ export const UnlockScreen: React.FC = () => {
           placeholder="Passwort"
           className="mt-6 w-full rounded-xl border border-gray-200 bg-gray-50 p-3 text-sm outline-none focus:ring-2 focus:ring-accent"
         />
+        {!askOnStart && (
         <label className="mt-3 flex items-center gap-2 text-sm text-gray-700">
           <input
             type="checkbox"
@@ -56,6 +62,7 @@ export const UnlockScreen: React.FC = () => {
           />
           Im Schlüsselbund merken (beim nächsten Start nicht mehr fragen)
         </label>
+        )}
         {error && <p className="mt-3 text-sm text-error">{error}</p>}
         <Button type="submit" className="mt-6 w-full" disabled={!password || unlock.isPending}>
           {unlock.isPending ? 'Entsperre…' : 'Entsperren'}

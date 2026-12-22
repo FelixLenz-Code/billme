@@ -5,7 +5,7 @@ import {
     Euro, TrendingUp, TrendingDown, Users, Clock, Plus, ArrowRight, FileText,
     ArrowUpRight, AlertTriangle, CheckCircle, CreditCard, MoreHorizontal, ShieldCheck,
     PieChart, ArrowLeft, ArrowDownLeft, Search, Link, X, LayoutTemplate, Settings2, Trash2,
-    Copy, Pencil, Star
+    Copy, Pencil, Star, Download, Upload
 } from 'lucide-react';
 import { TemplateThumbnail } from './TemplateThumbnail';
 import { Button } from '@billme/ui';
@@ -28,6 +28,8 @@ import {
 import type { DocumentTemplate, InvoiceElement } from '../types';
 import { INITIAL_INVOICE_TEMPLATE, INITIAL_OFFER_TEMPLATE } from '../constants';
 import { v4 as uuidv4 } from 'uuid';
+import { getTemplatesKind, setTemplatesKind } from '../state/settingsNavigation';
+import { parseTemplateFile, serializeTemplate, templateFileName, TEMPLATE_FILE_EXTENSION } from '../utils/templateTransfer';
 import { getMonthlyLimitState } from '../services/revenueAlerts';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '../services/taxMode';
 
@@ -715,8 +717,16 @@ export const DashboardHome: React.FC<ViewProps> = ({ onNavigate }) => {
 
 export const TemplatesView: React.FC<{
     onOpenEditor: (type: 'invoice' | 'offer', templateId?: string) => void;
-}> = ({ onOpenEditor }) => {
-    const [activeTab, setActiveTab] = useState<'invoice' | 'offer'>('invoice');
+    /** Shown inside the settings: no own card, smaller heading. */
+    embedded?: boolean;
+}> = ({ onOpenEditor, embedded = false }) => {
+    const [activeTab, setActiveTabState] = useState<'invoice' | 'offer'>(getTemplatesKind);
+    const setActiveTab = (kind: 'invoice' | 'offer') => {
+        setTemplatesKind(kind);
+        setActiveTabState(kind);
+    };
+    const importInputRef = useRef<HTMLInputElement>(null);
+    const [transferMessage, setTransferMessage] = useState<{ ok: boolean; text: string } | null>(null);
     const { data: templates = [], isLoading } = useTemplatesQuery(activeTab);
     const { data: activeTemplate } = useActiveTemplateQuery(activeTab);
     const setActiveTemplateMutation = useSetActiveTemplateMutation();
@@ -768,6 +778,45 @@ export const TemplatesView: React.FC<{
         }
     };
 
+    const handleExportTemplate = (t: { kind: 'invoice' | 'offer'; name: string; elements: unknown }) => {
+        const blob = new Blob([serializeTemplate({ kind: t.kind, name: t.name, elements: t.elements as InvoiceElement[] })], {
+            type: 'application/json',
+        });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = templateFileName(t.name);
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    const handleImportFile = async (file: File) => {
+        setTransferMessage(null);
+        try {
+            const imported = parseTemplateFile(await file.text());
+            const ts = new Date().toISOString();
+            const template: DocumentTemplate = {
+                id: uuidv4(),
+                kind: imported.kind,
+                name: imported.name,
+                elements: imported.elements,
+                createdAt: ts,
+                updatedAt: ts,
+            };
+            await upsertTemplateMutation.mutateAsync(template);
+            setActiveTab(imported.kind);
+            setTransferMessage({
+                ok: true,
+                text: `"${imported.name}" wurde als ${imported.kind === 'offer' ? 'Angebotsvorlage' : 'Rechnungsvorlage'} importiert.`,
+            });
+        } catch (e) {
+            setTransferMessage({
+                ok: false,
+                text: `Import fehlgeschlagen: ${e instanceof Error ? e.message : String(e)}`,
+            });
+        }
+    };
+
     const handleDuplicateTemplate = async (t: { name: string; elements: unknown }) => {
         try {
             await saveNewTemplate(`${t.name} (Kopie)`, t.elements as InvoiceElement[]);
@@ -781,14 +830,35 @@ export const TemplatesView: React.FC<{
         'w-9 h-9 rounded-full flex items-center justify-center bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-200 hover:border-black hover:text-black dark:hover:border-gray-300 transition-colors';
 
     return (
-        <div className="bg-white dark:bg-gray-900 rounded-[2.5rem] shadow-sm p-8 min-h-[80vh] animate-enter">
-            <div className="flex items-center justify-between mb-8 gap-4">
-                <div>
-                    <h3 className="font-bold text-2xl text-gray-900 dark:text-gray-100 mb-1">Vorlagen</h3>
+        <div className={embedded ? 'animate-enter' : 'bg-white dark:bg-gray-900 rounded-[2.5rem] shadow-sm p-8 min-h-[80vh] animate-enter'}>
+            <div className="flex flex-wrap items-center justify-between mb-8 gap-4">
+                <div className="min-w-0">
+                    <h3 className={`font-bold text-gray-900 dark:text-gray-100 mb-1 ${embedded ? 'text-xl' : 'text-2xl'}`}>Vorlagen</h3>
                     <p className="text-sm text-gray-500">
                         Die mit <Star size={12} className="inline -mt-0.5 fill-accent text-black" /> markierte Vorlage wird für neue {activeTab === 'offer' ? 'Angebote' : 'Rechnungen'} verwendet.
                     </p>
                 </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                <input
+                    ref={importInputRef}
+                    type="file"
+                    accept={`${TEMPLATE_FILE_EXTENSION},.json,application/json`}
+                    className="hidden"
+                    aria-label="Vorlagendatei auswählen"
+                    onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void handleImportFile(file);
+                    }}
+                />
+                <button
+                    onClick={() => importInputRef.current?.click()}
+                    disabled={isBusy}
+                    className="h-9 px-4 rounded-full border border-gray-200 dark:border-gray-600 text-xs font-bold text-gray-600 dark:text-gray-200 hover:border-black dark:hover:border-gray-300 flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    title="Vorlage aus Datei importieren"
+                >
+                    <Upload size={14} /> Importieren
+                </button>
                 <div className="bg-gray-100 dark:bg-gray-800 p-1 rounded-full flex items-center">
                     {(['invoice', 'offer'] as const).map((tab) => (
                         <button
@@ -800,9 +870,22 @@ export const TemplatesView: React.FC<{
                         </button>
                     ))}
                 </div>
+                </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {transferMessage && (
+                <div
+                    role="status"
+                    className={`mb-6 rounded-2xl p-3 text-sm font-medium flex items-start justify-between gap-3 ${transferMessage.ok ? 'bg-success-bg text-success' : 'bg-error-bg text-error'}`}
+                >
+                    <span>{transferMessage.text}</span>
+                    <button onClick={() => setTransferMessage(null)} aria-label="Hinweis schließen" className="shrink-0">
+                        <X size={16} />
+                    </button>
+                </div>
+            )}
+
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-6">
                 {/* Create new */}
                 <button
                     onClick={() => void handleCreateNewTemplate()}
@@ -847,7 +930,7 @@ export const TemplatesView: React.FC<{
                         >
                             <div className="relative px-2 pt-2 pb-1">
                                 <TemplateThumbnail elements={t.elements as InvoiceElement[]} />
-                                <div className="absolute inset-0 flex items-end justify-end gap-2 p-4 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                                <div className="absolute inset-0 flex flex-wrap items-end content-end justify-end gap-2 p-4 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                                     <button
                                         onClick={(e) => { e.stopPropagation(); void handleDuplicateTemplate(t); }}
                                         disabled={isBusy}
@@ -855,6 +938,14 @@ export const TemplatesView: React.FC<{
                                         className={iconAction}
                                     >
                                         <Copy size={15} />
+                                    </button>
+                                    <button
+                                        onClick={(e) => { e.stopPropagation(); handleExportTemplate(t); }}
+                                        title="Exportieren"
+                                        aria-label="Exportieren"
+                                        className={iconAction}
+                                    >
+                                        <Download size={15} />
                                     </button>
                                     <button
                                         onClick={(e) => { e.stopPropagation(); void handleDeleteTemplate(t); }}

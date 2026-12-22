@@ -2,7 +2,8 @@ import { DEFAULT_REVENUE_THRESHOLDS } from '../services/revenueAlerts';
 import React, { useState } from 'react';
 import {
   Building2, Landmark, FileDigit, Scale,
-  Save, CheckCircle, HelpCircle, HardDrive, Megaphone, Globe, Tags, Plus, Trash2, AlertTriangle, Mail, Repeat
+  Save, CheckCircle, HelpCircle, HardDrive, Megaphone, Globe, Tags, Plus, Trash2, AlertTriangle, Mail, Repeat,
+  LayoutTemplate
 } from 'lucide-react';
 import { AppSettings, DunningLevel } from '../types';
 import { MOCK_SETTINGS } from '../data/mockData';
@@ -10,12 +11,15 @@ import { ipc } from '../ipc/client';
 import { DEFAULT_EMAIL_BODY, DEFAULT_EMAIL_SUBJECT, EMAIL_VARIABLES } from '../utils/emailTemplate';
 import { useSetSettingsMutation, useSettingsQuery } from '../hooks/useSettings';
 import { useQueryClient } from '@tanstack/react-query';
-import { useBlocker } from '@tanstack/react-router';
+import { useBlocker, useNavigate } from '@tanstack/react-router';
 import { v4 as uuidv4 } from 'uuid';
 import { DunningResultModal } from './DunningResultModal';
 import { DunningLevelPreviewModal } from './DunningLevelPreviewModal';
 import { StorageLocationChooser } from './StorageLocationChooser';
 import { UpdateSettingsCard } from './UpdateSettingsCard';
+import { DisplayZoomCard } from './DisplayZoomCard';
+import { TemplatesView } from './DashboardViews';
+import { consumePendingSettingsTab, setTemplateEditorOrigin } from '../state/settingsNavigation';
 import { EncryptionPanel } from './EncryptionPanel';
 import { BackupRestorePanel } from './BackupRestorePanel';
 import { useStorageStatusQuery } from '../hooks/useStorage';
@@ -24,7 +28,8 @@ import { NumberInput } from './NumberInput';
 import { ToggleCard } from './ToggleCard';
 import { UnsavedChangesDialog } from './UnsavedChangesDialog';
 
-type SettingsTab = 'company' | 'catalog' | 'finance' | 'numbers' | 'dunning' | 'legal' | 'portal' | 'system' | 'email';
+type SettingsTab = 'company' | 'catalog' | 'finance' | 'numbers' | 'templates' | 'dunning' | 'legal' | 'portal' | 'system' | 'email';
+const SETTINGS_TABS: readonly SettingsTab[] = ['company', 'catalog', 'finance', 'numbers', 'templates', 'dunning', 'legal', 'portal', 'system', 'email'];
 
 const OFFSITE_LABELS: Record<string, string> = {
   ok: 'übertragen',
@@ -50,7 +55,11 @@ const normalizeCategoryName = (value: string): string => value.trim();
 export const SettingsView: React.FC = () => {
   const queryClient = useQueryClient();
   const { data: storageStatus } = useStorageStatusQuery();
-  const [activeTab, setActiveTab] = useState<SettingsTab>('company');
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    const pending = consumePendingSettingsTab();
+    return SETTINGS_TABS.includes(pending as SettingsTab) ? (pending as SettingsTab) : 'company';
+  });
   const { data: loadedSettings } = useSettingsQuery();
   const setSettingsMutation = useSetSettingsMutation();
   const [settings, setSettings] = useState<AppSettings>(loadedSettings ?? MOCK_SETTINGS);
@@ -477,6 +486,7 @@ export const SettingsView: React.FC = () => {
       items: [
         { id: 'finance', label: 'Finanzen', icon: Landmark, desc: 'Bank & Steuern' },
         { id: 'numbers', label: 'Nummernkreise', icon: FileDigit, desc: 'Belege & Kunden' },
+        { id: 'templates', label: 'Vorlagen', icon: LayoutTemplate, desc: 'Layout, Import & Export' },
         { id: 'catalog', label: 'Kategorien', icon: Tags, desc: 'Produkte & Leistungen' },
       ],
     },
@@ -498,6 +508,20 @@ export const SettingsView: React.FC = () => {
 
   const renderActiveTab = () => {
     switch (activeTab) {
+      case 'templates':
+        return (
+          <TemplatesView
+            embedded
+            onOpenEditor={(type, templateId) => {
+              setTemplateEditorOrigin('settings');
+              navigate({
+                to: templateId
+                  ? `/templates/${type}/editor/${encodeURIComponent(templateId)}`
+                  : `/templates/${type}/editor`,
+              });
+            }}
+          />
+        );
       case 'company':
         return (
           <div className="max-w-2xl space-y-8 animate-enter">
@@ -1756,11 +1780,13 @@ export const SettingsView: React.FC = () => {
             {storageStatus?.supported && (
               <div className="bg-gray-50 rounded-3xl p-6 border border-gray-100 space-y-4">
                 <div>
-                  <h4 className="text-lg font-bold text-gray-900">Verschlüsselung</h4>
+                  <h4 className="text-lg font-bold text-gray-900">Verschlüsselung &amp; App-Passwort</h4>
                 </div>
                 <EncryptionPanel />
               </div>
             )}
+
+            <DisplayZoomCard />
 
             <UpdateSettingsCard />
 
@@ -2179,7 +2205,9 @@ export const SettingsView: React.FC = () => {
          </div>
 
          {/* Footer Actions: always visible, with the save result next to the button.
-             The negative offset covers the padding of the scrolling <main>. */}
+             The negative offset covers the padding of the scrolling <main>.
+             Templates save on their own; the footer only shows there for pending edits. */}
+         {(activeTab !== 'templates' || isDirty || saveStatus) && (
          <div className="sticky -bottom-4 md:-bottom-8 z-20 px-8 py-4 border-t border-gray-100 flex items-center justify-end gap-4 bg-white rounded-br-[2.5rem]">
              <div role="status" aria-live="polite" className="min-w-0 text-sm font-bold">
                {saveStatus ? (
@@ -2200,6 +2228,7 @@ export const SettingsView: React.FC = () => {
                  {saving ? 'Speichert…' : 'Einstellungen speichern'}
              </button>
          </div>
+         )}
       </div>
 
       {blocker.status === 'blocked' && (

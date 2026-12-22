@@ -5,7 +5,7 @@ export const securityStatusKey = ['security', 'status'] as const;
 
 export type SecurityStatus = Awaited<ReturnType<typeof ipc.security.getStatus>>;
 
-const UNSUPPORTED: SecurityStatus = { supported: false, encrypted: false, locked: false };
+const UNSUPPORTED: SecurityStatus = { supported: false, encrypted: false, locked: false, askOnStart: false };
 
 export const useSecurityStatusQuery = () =>
   useQuery({
@@ -26,7 +26,15 @@ export const useUnlockMutation = () =>
   });
 
 export const useEnableEncryptionMutation = () =>
-  useMutation({ mutationFn: (vars: { password: string }) => ipc.security.enable(vars) });
+  useMutation({ mutationFn: (vars: { password: string; askOnStart: boolean }) => ipc.security.enable(vars) });
+
+export const useSetAskOnStartMutation = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { enabled: boolean }) => ipc.security.setAskOnStart(vars),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: securityStatusKey }),
+  });
+};
 
 export const useChangePasswordMutation = () => {
   const queryClient = useQueryClient();

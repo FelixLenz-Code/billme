@@ -40,6 +40,7 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { shouldShowBusinessOnboarding } from '@billme/ui';
 import { MOCK_SETTINGS } from './data/mockData';
 import { calculateInvoiceTaxSnapshot, resolveInvoiceTaxMode } from '@billme/server-core/services';
+import { setTemplateEditorOrigin, takeTemplateEditorReturnPath } from './state/settingsNavigation';
 
 const RootLayout: React.FC = () => {
   const { data: security } = useSecurityStatusQuery();
@@ -144,13 +145,14 @@ const TemplatesPage: React.FC = () => {
   const navigate = useNavigate();
   return (
     <TemplatesView
-      onOpenEditor={(type, templateId) =>
+      onOpenEditor={(type, templateId) => {
+        setTemplateEditorOrigin('templates');
         navigate({
           to: templateId
             ? `/templates/${type}/editor/${encodeURIComponent(templateId)}`
             : `/templates/${type}/editor`,
-        })
-      }
+        });
+      }}
     />
   );
 };
@@ -165,7 +167,7 @@ const TemplateEditorPage: React.FC<{ templateType: 'invoice' | 'offer'; template
       key={`${templateType}:${templateId ?? 'new'}`}
       templateType={templateType}
       templateId={templateId}
-      onBack={() => navigate({ to: '/templates' })}
+      onBack={() => navigate({ to: takeTemplateEditorReturnPath() })}
     />
   );
 };

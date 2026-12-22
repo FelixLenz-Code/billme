@@ -42,6 +42,15 @@ const okSchema = z.object({ ok: z.literal(true) });
 const windowMaximizedStateSchema = z.object({
   isMaximized: z.boolean(),
 });
+// UI zoom: 'auto' fits the layout to the screen (display scaling), a number is fixed.
+const windowZoomPreferenceSchema = z.union([z.literal('auto'), z.number().min(0.5).max(2)]);
+const windowZoomStateSchema = z.object({
+  preference: windowZoomPreferenceSchema,
+  // Zoom factor in effect now.
+  factor: z.number(),
+  // Factor 'auto' would use on the window's current screen.
+  autoFactor: z.number(),
+});
 const updateStatusSchema = z.object({
   status: z.enum(['idle', 'checking', 'available', 'downloading', 'downloaded', 'error']),
   version: z.string().optional(),
@@ -760,7 +769,12 @@ export const ipcRoutes = {
   'security:getStatus': {
     channel: 'security:get-status',
     args: z.undefined(),
-    result: z.object({ supported: z.boolean(), encrypted: z.boolean(), locked: z.boolean() }),
+    result: z.object({
+      supported: z.boolean(),
+      encrypted: z.boolean(),
+      locked: z.boolean(),
+      askOnStart: z.boolean().default(false),
+    }),
   },
   'security:unlock': {
     channel: 'security:unlock',
@@ -769,8 +783,13 @@ export const ipcRoutes = {
   },
   'security:enable': {
     channel: 'security:enable',
-    args: z.object({ password: z.string().min(1) }),
+    args: z.object({ password: z.string().min(1), askOnStart: z.boolean().default(false) }),
     result: z.object({ ok: z.boolean(), restarting: z.boolean(), error: z.string().optional() }),
+  },
+  'security:setAskOnStart': {
+    channel: 'security:set-ask-on-start',
+    args: z.object({ enabled: z.boolean() }),
+    result: z.object({ ok: z.boolean(), error: z.string().optional() }),
   },
   'security:changePassword': {
     channel: 'security:change-password',
@@ -797,6 +816,16 @@ export const ipcRoutes = {
     channel: 'window:is-maximized',
     args: z.undefined(),
     result: windowMaximizedStateSchema,
+  },
+  'window:getZoom': {
+    channel: 'window:get-zoom',
+    args: z.undefined(),
+    result: windowZoomStateSchema,
+  },
+  'window:setZoom': {
+    channel: 'window:set-zoom',
+    args: z.object({ preference: windowZoomPreferenceSchema }),
+    result: windowZoomStateSchema,
   },
 
   'shell:openPath': {

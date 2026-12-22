@@ -147,6 +147,9 @@ export interface DataMarker {
   note?: string;
   // Present when the folder is encrypted (database, backups, PDFs).
   encryption?: { version: 1; salt: string; wrappedKey: string };
+  // Encrypted folder only: ask for the password at every start instead of
+  // keeping it in the system keyring (the "app password").
+  askPassword?: boolean;
 }
 
 export const readMarker = (dir: string): DataMarker | null => {
@@ -162,6 +165,7 @@ export const readMarker = (dir: string): DataMarker | null => {
         parsed.encryption && typeof parsed.encryption.salt === 'string' && typeof parsed.encryption.wrappedKey === 'string'
           ? { version: 1, salt: parsed.encryption.salt, wrappedKey: parsed.encryption.wrappedKey }
           : undefined,
+      ...(parsed.askPassword === true ? { askPassword: true } : {}),
     };
   } catch {
     return null;

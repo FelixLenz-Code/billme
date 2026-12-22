@@ -18,7 +18,7 @@ Lokale Desktop-App (Electron + React + SQLite, für Linux als AppImage und für 
 ## Funktionen
 
 - **Kunden** mit mehreren Kontakten/Adressen, Anrede, Leitweg-ID, Kennzahlen zu Umsatz und offenen Posten; Projekte je Kunde
-- **Angebote und Rechnungen** im visuellen Editor (Drag-and-drop-Blöcke, Ebenen, mehrere Vorlagen), Angebot → Rechnung mit einem Klick
+- **Angebote und Rechnungen** im visuellen Editor (Drag-and-drop-Blöcke, Ebenen, mehrere Vorlagen), Angebot → Rechnung mit einem Klick; Vorlagen auch unter *Einstellungen → Vorlagen*, als Datei exportier- und importierbar
 - **Stornorechnung und Gutschrift**: ausgestellte Rechnungen werden storniert statt gelöscht (GoBD); Gutschriften als vorausgefüllter Entwurf
 - **Zahlungen** direkt an der Rechnung erfassen (Teilzahlungen), **Mahnwesen** mit Stufen, **Abo-Rechnungen** mit Intervallplanung
 - **Einnahmen-Übersicht** mit Statistiken und **Umsatzgrenzen** (Standard 5.000 / 12.000 / 24.000 €, anpassbar) – Hinweis, sobald der Jahresumsatz eine Grenze erreicht
@@ -26,7 +26,8 @@ Lokale Desktop-App (Electron + React + SQLite, für Linux als AppImage und für 
 - **E-Mail-Versand** (SMTP mit erzwungener Verschlüsselung oder Resend) mit Vorlagen und Platzhaltern; PDF inkl. ZUGFeRD im Anhang
 - **Angebotsportal** (optional, selbst gehostet): Angebote online annehmen/ablehnen lassen
 - **Datenordner frei wählbar** (z. B. externe Festplatte, verschlüsselte Partition) – mit Erkennung vorhandener Datenbanken und Umzug inkl. Prüfung
-- **Verschlüsselung** von Datenbank, Backups und PDFs mit Passwort (siehe unten)
+- **Verschlüsselung** von Datenbank, Backups und PDFs mit Passwort, optional als **App-Passwort** bei jedem Start (siehe unten)
+- **Bildschirmskalierung** (Windows/Linux, z. B. 125–200 %): Fenster und Oberfläche passen sich an, Zoom unter *Einstellungen → System → Darstellung*
 - **Backups**: manuell, automatisch beim Beenden, optional offsite (WebDAV/rclone); Wiederherstellung mit Inhaltsvorschau
 - **Automatische Updates** aus den Releases dieses Forks
 
@@ -65,6 +66,7 @@ Die App prüft beim Start und alle 4 Stunden auf ein neues Release dieses Reposi
 
 - **Alles liegt lokal** in einem Datenordner: Datenbank, PDFs (`exports/`), Backups (`backups/`), Logs. Der Ort steht in `~/.config/Billme/storage.json` (Windows: `%APPDATA%\Billme\storage.json`); die Markierungsdatei `.billme-data.json` verhindert, dass Billme auf einem leeren Einhängepunkt (Platte nicht angesteckt, Partition gesperrt) still neu anfängt – stattdessen erscheint ein Dialog.
 - **Verschlüsselung** (Assistent oder *Einstellungen → System → Verschlüsselung*): Datenbank und Backups SQLCipher-4-kompatibel (AES-256), gespeicherte PDFs mit AES-256-GCM. Das Passwort liegt im System-Schlüsselbund; fehlt es (neuer Rechner, Wiederherstellung), fragt Billme beim Start danach.
+- **App-Passwort** (*Passwort bei jedem Start abfragen*): Billme legt das Passwort nicht im Schlüsselbund ab und öffnet sich erst nach der Eingabe. Die Einstellung gilt für den Datenordner und lässt sich jederzeit umschalten.
 - **PDFs**: „PDF“ speichert eine unverschlüsselte Kopie an einem frei wählbaren Ort (z. B. zum Anhängen an eine Mail), „Drucken / PDF öffnen“ entschlüsselt vorübergehend in einen privaten Ordner im Arbeitsspeicher.
 - **Passwort ändern** jederzeit möglich; ältere Backups lassen sich mit ihrem damaligen Passwort wiederherstellen.
 - ⚠️ **Ohne Passwort sind verschlüsselte Daten und Backups nicht wiederherstellbar.** Passwort sicher notieren.
@@ -161,6 +163,7 @@ Dieser Fork weicht vom Upstream durch die folgenden Korrekturen ab (Desktop-App 
 - **Stornorechnung, Gutschrift und Umsatzgrenzen.** Ausgestellte Rechnungen werden nicht mehr gelöscht, sondern storniert (Stornorechnung mit eigener Nummer, negierten Positionen und Bezug; GoBD). Gutschriften entstehen als vorausgefüllter Entwurf. PDF-Titel und ZUGFeRD (TypeCode 381 mit Verweis) passen sich an. Persönliche Umsatzgrenzen (Standard 5.000/12.000/24.000 €, gestellte Rechnungen im Kalenderjahr) erscheinen auf Dashboard und unter „Einnahmen“ und sind in den Einstellungen anpassbar.
 - **XRechnung-Export und ZUGFeRD-Korrekturen.** Rechnungen lassen sich als XRechnung 3.0 (CII) exportieren (Leitweg-ID am Kunden, sonst Kundennummer). Dabei wurden drei Fehler im ZUGFeRD-Export behoben, wegen derer Kleinunternehmer-Rechnungen nicht EN-16931-konform waren (Schemaposition des Befreiungsgrunds, fehlende Verkäuferkennung ohne USt-IdNr., fehlende IBAN). Per E-Mail versendete Rechnungen enthalten jetzt ebenfalls das ZUGFeRD-XML. Geprüft mit dem Mustang-Validator.
 - **Verschlüsselter Datenordner.** Optional (Einrichtungsassistent oder Einstellungen → System → Verschlüsselung): Datenbank und Backups SQLCipher-4-kompatibel (better-sqlite3-multiple-ciphers, AES-256), gespeicherte PDFs mit AES-256-GCM über einen zufälligen Datenschlüssel, der mit dem Passwort verpackt in `.billme-data.json` liegt. Das Passwort liegt im System-Schlüsselbund; fehlt es (neuer Rechner, Wiederherstellung), fragt Billme beim Start danach. „PDF“ speichert eine unverschlüsselte Kopie an einem frei wählbaren Ort, „Drucken / PDF öffnen“ entschlüsselt vorübergehend nach `$XDG_RUNTIME_DIR`. Backups mit älterem Passwort lassen sich mit diesem Passwort wiederherstellen. Backups laufen dafür über `VACUUM INTO` statt `db.backup()`.
+- **Bildschirmskalierung, Vorlagen in den Einstellungen, App-Passwort.** Bei skaliertem Bildschirm (z. B. 150 % auf 1920×1080 = nur 1280×720 logische Pixel) war das feste 1280×800-Fenster größer als der Bildschirm und die Mindestgröße 1024×640 passte ab 175 % nicht mehr. Das Fenster richtet sich jetzt nach dem Arbeitsbereich (bei Bedarf maximiert), und die Oberfläche zoomt automatisch so weit heraus, dass das Layout passt (min. 67 %; unter Wayland zählt bei maximiertem Fenster dessen Größe, weil Electron dort den Bildschirm nicht sicher erkennt). Unter *Einstellungen → System → Darstellung* lässt sich ein fester Zoom wählen (`display.json` im Konfigurationsordner, pro Rechner); PDFs bleiben unverändert. Die Vorlagenverwaltung ist zusätzlich unter *Einstellungen → Vorlagen* erreichbar, Vorlagen lassen sich als `.billme-vorlage.json` exportieren und importieren. Verschlüsselte Datenordner können ein App-Passwort verlangen (`askPassword` in `.billme-data.json`, IPC `security:setAskOnStart`).
 
 ### Härtung von Sicherheit & Wartung (betraf teils den inzwischen entfernten Servermodus)
 

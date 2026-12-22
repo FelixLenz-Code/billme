@@ -16,6 +16,8 @@ import {
   restoreDatabaseFile,
   readStorageConfig,
   writeStorageConfig,
+  readMarker,
+  writeMarker,
 } from './storage';
 
 const DB = 'billme.sqlite';
@@ -65,6 +67,20 @@ describe('storage config', () => {
     expect(readStorageConfig(configDir).corrupt).toBe(true);
     write(path.join(configDir, STORAGE_CONFIG_FILE), JSON.stringify({ dataDir: 'relative/dir' }));
     expect(readStorageConfig(configDir).corrupt).toBe(true);
+  });
+});
+
+describe('data marker', () => {
+  it('keeps the app-password flag', () => {
+    const dir = makeTmpDir();
+    ensureMarker(dir);
+    const marker = readMarker(dir)!;
+    expect(marker.askPassword).toBeUndefined();
+    writeMarker(dir, { ...marker, encryption: { version: 1, salt: 's', wrappedKey: 'k' }, askPassword: true });
+    expect(readMarker(dir)).toMatchObject({ id: marker.id, askPassword: true });
+    // Anything but `true` counts as off.
+    fs.writeFileSync(path.join(dir, DATA_MARKER_FILE), JSON.stringify({ ...marker, askPassword: 'yes' }));
+    expect(readMarker(dir)?.askPassword).toBeUndefined();
   });
 });
 

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, screen, session } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -29,6 +29,7 @@ import {
 } from '../db/templatesRepo';
 import { INITIAL_INVOICE_TEMPLATE, INITIAL_OFFER_TEMPLATE } from '../constants';
 import { registerIpcHandlers } from './ipcHandlers';
+import { computeInitialBounds, createDisplayZoom } from './displayZoom';
 import { startPortalDecisionPolling } from './portalDecisionPolling';
 import { startDunningScheduler, stopDunningScheduler } from './dunningScheduler';
 import { startRecurringScheduler, stopRecurringScheduler } from './recurringScheduler';
@@ -74,12 +75,22 @@ let isQuitting = false;
 
 initNotificationPush(() => mainWindow);
 
+const displayZoom = createDisplayZoom(() => configDir);
+
 const createWindow = async () => {
+  // Fit the window to the screen: with display scaling (e.g. 150 % on a
+  // 1920×1080 screen) a fixed 1280×800 window would not fit.
+  const bounds = computeInitialBounds(
+    screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+  );
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 1024,
-    minHeight: 640,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: bounds.minWidth,
+    minHeight: bounds.minHeight,
+    show: false,
     frame: false,
     titleBarStyle: 'hidden',
     webPreferences: {
@@ -91,6 +102,17 @@ const createWindow = async () => {
     },
   });
   mainWindow = win;
+  displayZoom.attach(win);
+  let shown = false;
+  const showWindow = () => {
+    if (shown || win.isDestroyed()) return;
+    shown = true;
+    if (bounds.maximize) win.maximize();
+    win.show();
+  };
+  win.once('ready-to-show', showWindow);
+  // Never stay invisible if the page fails to paint.
+  setTimeout(showWindow, 5000);
 
   const emitWindowState = () => {
     if (!win.isDestroyed()) {
@@ -269,6 +291,7 @@ registerIpcHandlers(ipcMain, {
     return securityController;
   },
   getMainWindow: () => mainWindow,
+  displayZoom,
 });
 
 // Global error handlers

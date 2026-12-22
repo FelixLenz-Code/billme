@@ -28,6 +28,8 @@ export interface SecurityStatus {
   supported: boolean;
   encrypted: boolean;
   locked: boolean;
+  // Password is asked at every start (not kept in the keyring).
+  askOnStart: boolean;
 }
 
 export interface SecurityController {
@@ -35,7 +37,8 @@ export interface SecurityController {
   // Keyring unlock at startup. true = database can be opened now.
   tryAutoUnlock(): Promise<boolean>;
   unlock(password: string, remember: boolean): Promise<{ ok: boolean; error?: string }>;
-  enable(password: string): Promise<{ ok: boolean; restarting: boolean; error?: string }>;
+  enable(password: string, askOnStart?: boolean): Promise<{ ok: boolean; restarting: boolean; error?: string }>;
+  setAskOnStart(enabled: boolean): Promise<{ ok: boolean; error?: string }>;
   changePassword(current: string, next: string): Promise<{ ok: boolean; error?: string }>;
   // Encrypts plaintext backups/exports left behind (e.g. after an interruption).
   sweepPlaintext(): void;
@@ -118,13 +121,22 @@ export const createSecurityController = (deps: {
   };
 
   return {
-    getStatus: () => ({ supported: true, encrypted: Boolean(marker()?.encryption), locked }),
+    getStatus: () => {
+      const m = marker();
+      return { supported: true, encrypted: Boolean(m?.encryption), locked, askOnStart: Boolean(m?.encryption && m.askPassword) };
+    },
 
     async tryAutoUnlock() {
       const m = marker();
       if (!m?.encryption) {
         locked = false;
         return true;
+      }
+      if (m.askPassword) {
+        // App password: never unlock from the keyring, even if an old entry exists.
+        await dataPasswordStore.delete(m.id).catch(() => undefined);
+        locked = true;
+        return false;
       }
       try {
         const stored = await dataPasswordStore.get(m.id);
@@ -149,7 +161,7 @@ export const createSecurityController = (deps: {
       password = pw;
       dataKey = key;
       locked = false;
-      if (remember) {
+      if (remember && !marker()?.askPassword) {
         try {
           await dataPasswordStore.set(marker()!.id, pw);
         } catch (error) {
@@ -160,7 +172,7 @@ export const createSecurityController = (deps: {
       return { ok: true };
     },
 
-    async enable(pw) {
+    async enable(pw, askOnStart = false) {
       try {
         validatePassword(pw);
       } catch (error) {
@@ -172,14 +184,17 @@ export const createSecurityController = (deps: {
       const current = marker()!;
 
       // The password goes to the keyring first: if that fails nothing changes.
-      try {
-        await dataPasswordStore.set(current.id, pw);
-      } catch (error) {
-        return {
-          ok: false,
-          restarting: false,
-          error: `Das Passwort konnte nicht im Schlüsselbund gespeichert werden: ${errMsg(error)}`,
-        };
+      // With an app password it is asked at every start instead.
+      if (!askOnStart) {
+        try {
+          await dataPasswordStore.set(current.id, pw);
+        } catch (error) {
+          return {
+            ok: false,
+            restarting: false,
+            error: `Das Passwort konnte nicht im Schlüsselbund gespeichert werden: ${errMsg(error)}`,
+          };
+        }
       }
 
       deps.lock();
@@ -192,7 +207,7 @@ export const createSecurityController = (deps: {
         return { ok: false, restarting: false, error: `Verschlüsselung fehlgeschlagen: ${errMsg(error)}` };
       }
       const { info, dataKey: newKey } = createWrappedDataKey(pw);
-      writeMarker(dir, { ...current, encryption: info });
+      writeMarker(dir, { ...current, encryption: info, ...(askOnStart ? { askPassword: true } : {}) });
       password = pw;
       dataKey = newKey;
       sweepPlaintext();
@@ -219,9 +234,11 @@ export const createSecurityController = (deps: {
         // Files: only the data key is re-wrapped.
         writeMarker(deps.getDataDir(), { ...m, encryption: rewrapDataKey(dataKey, nextPw) });
         password = nextPw;
-        await dataPasswordStore.set(m.id, nextPw).catch((error) =>
-          logger.warn('Security', 'Could not update keyring', { error: errMsg(error) }),
-        );
+        if (!m.askPassword) {
+          await dataPasswordStore.set(m.id, nextPw).catch((error) =>
+            logger.warn('Security', 'Could not update keyring', { error: errMsg(error) }),
+          );
+        }
         // Backups: re-key those encrypted with the old password; older ones keep theirs.
         let kept = 0;
         for (const file of listFilesRecursive(path.join(deps.getDataDir(), 'backups'))) {
@@ -239,6 +256,33 @@ export const createSecurityController = (deps: {
       } finally {
         deps.release();
       }
+    },
+
+    async setAskOnStart(enabled) {
+      const m = marker();
+      if (!m?.encryption || !password) {
+        return { ok: false, error: 'Zuerst die Verschlüsselung einschalten.' };
+      }
+      if (Boolean(m.askPassword) === enabled) return { ok: true };
+      if (enabled) {
+        writeMarker(deps.getDataDir(), { ...m, askPassword: true });
+        try {
+          await dataPasswordStore.delete(m.id);
+        } catch (error) {
+          logger.warn('Security', 'Could not remove password from keyring', { error: errMsg(error) });
+        }
+        logger.info('Security', 'App password at start enabled');
+        return { ok: true };
+      }
+      try {
+        await dataPasswordStore.set(m.id, password);
+      } catch (error) {
+        return { ok: false, error: `Das Passwort konnte nicht im Schlüsselbund gespeichert werden: ${errMsg(error)}` };
+      }
+      const { askPassword: _removed, ...rest } = m;
+      writeMarker(deps.getDataDir(), rest);
+      logger.info('Security', 'App password at start disabled');
+      return { ok: true };
     },
 
     sweepPlaintext,

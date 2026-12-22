@@ -79,6 +79,7 @@ let activeTemplateIds: { invoice: string | null; offer: string | null } = {
   offer: 'default-offer',
 };
 let mockIsMaximized = false;
+let mockZoomPreference: 'auto' | number = 'auto';
 type NumberReservation = {
   id: string;
   kind: DocumentNumberKind;
@@ -285,9 +286,10 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
       return { ok: true } as IpcResult<K>;
     case 'security:getStatus':
       // No local data folder in the demo: encryption is not available.
-      return { supported: false, encrypted: false, locked: false } as IpcResult<K>;
+      return { supported: false, encrypted: false, locked: false, askOnStart: false } as IpcResult<K>;
     case 'security:unlock':
     case 'security:changePassword':
+    case 'security:setAskOnStart':
       return { ok: false, error: 'Im Demo-Modus nicht verfügbar' } as IpcResult<K>;
     case 'security:enable':
       return { ok: false, restarting: false, error: 'Im Demo-Modus nicht verfügbar' } as IpcResult<K>;
@@ -765,6 +767,12 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
       return { ok: true } as IpcResult<K>;
     case 'window:isMaximized':
       return { isMaximized: mockIsMaximized } as IpcResult<K>;
+    case 'window:getZoom':
+      return { preference: mockZoomPreference, factor: typeof mockZoomPreference === 'number' ? mockZoomPreference : 1, autoFactor: 1 } as IpcResult<K>;
+    case 'window:setZoom': {
+      mockZoomPreference = (args as { preference: 'auto' | number }).preference;
+      return { preference: mockZoomPreference, factor: typeof mockZoomPreference === 'number' ? mockZoomPreference : 1, autoFactor: 1 } as IpcResult<K>;
+    }
 
     case 'updater:getStatus':
     case 'updater:checkNow':
