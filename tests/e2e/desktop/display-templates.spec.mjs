@@ -138,8 +138,15 @@ test('touchpad pinch magnifies the view like a picture, can be switched off', as
     await page.reload();
     await expect(page.getByRole('heading', { name: /Umsatz/ }).first()).toBeVisible();
     const cdp = await page.context().newCDPSession(page);
-    const pinch = (scaleFactor) =>
-      cdp.send('Input.synthesizePinchGesture', { x: 600, y: 400, scaleFactor, gestureSourceType: 'mouse' });
+    // Pinch at the centre of the current view (CI screens are small).
+    const pinch = async (scaleFactor) => {
+      const { x, y } = await page.evaluate(() => ({
+        // Coordinates are relative to the visible (possibly magnified) area.
+        x: Math.round(window.visualViewport.width / 2),
+        y: Math.round(window.visualViewport.height / 2),
+      }));
+      await cdp.send('Input.synthesizePinchGesture', { x, y, scaleFactor, gestureSourceType: 'mouse' });
+    };
     const view = () =>
       page.evaluate(() => ({ scale: window.visualViewport.scale, left: window.visualViewport.offsetLeft, top: window.visualViewport.offsetTop }));
     const appZoomBefore = await invokeDesktopIpc(page, 'window:getZoom');
