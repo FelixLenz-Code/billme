@@ -53,7 +53,7 @@ test('zoom: fixed value applies at once, survives a restart, does not change PDF
     await expect
       .poll(() => desktop.page.evaluate(() => window.devicePixelRatio))
       .toBeCloseTo(dprBefore * 0.67, 2);
-    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toEqual({ zoom: 0.67 });
+    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toEqual({ zoom: 0.67, shortcuts: true });
 
     // The hidden PDF window shares the page origin (and with it the zoom level):
     // the PDF must not change.
@@ -74,6 +74,55 @@ test('zoom: fixed value applies at once, survives a restart, does not change PDF
     await expect(select).toHaveValue('1.25');
     await select.selectOption('auto');
     await expect.poll(async () => (await invokeDesktopIpc(desktop.page, 'window:getZoom')).preference).toBe('auto');
+  } finally {
+    await desktop.close();
+  }
+});
+
+test('app zoom with Ctrl + / Ctrl − / Ctrl 0 and Ctrl + wheel, can be switched off', async () => {
+  const configDir = makeTmpDir('billme-e2e-zoomkeys-');
+  const desktop = await launchDesktopApp({ userDataDir: configDir });
+  try {
+    const { page } = desktop;
+    await seedDesktopData(page);
+    const zoom = () => invokeDesktopIpc(page, 'window:getZoom');
+    expect((await zoom()).shortcuts).toBe(true);
+    await invokeDesktopIpc(page, 'window:setZoom', { preference: 1 });
+
+    // Real input path (Playwright's synthetic keys bypass before-input-event).
+    const send = (event) =>
+      desktop.app.evaluate(({ BrowserWindow }, e) => BrowserWindow.getAllWindows()[0].webContents.sendInputEvent(e), event);
+    const ctrlKey = async (keyCode) => {
+      await send({ type: 'keyDown', keyCode, modifiers: ['control'] });
+      await send({ type: 'keyUp', keyCode, modifiers: ['control'] });
+    };
+
+    await ctrlKey('+');
+    await expect.poll(async () => (await zoom()).preference).toBe(1.1);
+    await ctrlKey('-');
+    await ctrlKey('-');
+    await expect.poll(async () => (await zoom()).preference).toBe(0.9);
+    await ctrlKey('0');
+    await expect.poll(async () => (await zoom()).preference).toBe('auto');
+
+    // Ctrl + mouse wheel on a normal page: exactly one step per notch.
+    await invokeDesktopIpc(page, 'window:setZoom', { preference: 1 });
+    await send({ type: 'mouseWheel', x: 300, y: 300, deltaY: 120, wheelTicksY: 1, canScroll: true, modifiers: ['control'] });
+    await expect.poll(async () => (await zoom()).preference).toBe(1.1);
+    await page.waitForTimeout(300);
+    expect((await zoom()).preference).toBe(1.1);
+
+    // Switched off in the settings: shortcuts do nothing.
+    await openSettingsTab(page, desktop.baseUrl, 'System');
+    const toggle = page.getByRole('switch', { name: /Mit Tastatur und Mausrad zoomen/ });
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await ctrlKey('+');
+    await send({ type: 'mouseWheel', x: 300, y: 300, deltaY: 120, wheelTicksY: 1, canScroll: true, modifiers: ['control'] });
+    await page.waitForTimeout(300);
+    expect((await zoom()).preference).toBe(1.1);
+    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toEqual({ zoom: 1.1, shortcuts: false });
   } finally {
     await desktop.close();
   }

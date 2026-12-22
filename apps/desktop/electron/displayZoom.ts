@@ -15,6 +15,32 @@ export type ZoomState = {
   preference: ZoomPreference;
   factor: number;
   autoFactor: number;
+  // Ctrl + / Ctrl − / Ctrl 0 and Ctrl + mouse wheel change the zoom.
+  shortcuts: boolean;
+};
+
+// Steps for Ctrl + / Ctrl −.
+export const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+
+/** Next zoom step in a direction, starting from any factor. */
+export const nextZoomStep = (current: number, direction: 1 | -1): number => {
+  if (direction > 0) return ZOOM_STEPS.find((s) => s > current + 0.001) ?? MAX_ZOOM;
+  return [...ZOOM_STEPS].reverse().find((s) => s < current - 0.001) ?? MIN_ZOOM;
+};
+
+/** Zoom shortcut of a key press: 1 = in, -1 = out, 0 = reset; null = none. */
+export const zoomShortcutOf = (input: {
+  type: string;
+  key: string;
+  control?: boolean;
+  meta?: boolean;
+  alt?: boolean;
+}): 1 | -1 | 0 | null => {
+  if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return null;
+  if (input.key === '+' || input.key === '=') return 1;
+  if (input.key === '-' || input.key === '_') return -1;
+  if (input.key === '0') return 0;
+  return null;
 };
 
 // Logical size (CSS px) the layout is designed for, title bar included.
@@ -26,6 +52,7 @@ export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 2;
 
 const DISPLAY_CONFIG_FILE = 'display.json';
+const WHEEL_STEP_MS = 150;
 
 /** Zoom factor that fits the layout into a work area (in logical pixels). */
 export const computeAutoZoom = (workArea: { width: number; height: number }): number => {
@@ -61,6 +88,7 @@ export const computeInitialBounds = (workArea: Rectangle) => {
 
 export const createDisplayZoom = (getConfigDir: () => string | null) => {
   let preference: ZoomPreference | null = null;
+  let shortcuts = true;
 
   const configPath = () => {
     const dir = getConfigDir();
@@ -73,7 +101,9 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
     const file = configPath();
     if (file) {
       try {
-        preference = normalizeZoomPreference(JSON.parse(fs.readFileSync(file, 'utf8'))?.zoom);
+        const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+        preference = normalizeZoomPreference(stored?.zoom);
+        shortcuts = stored?.shortcuts !== false;
       } catch {
         // missing or unreadable: auto
       }
@@ -96,7 +126,7 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
   const stateFor = (win: BrowserWindow | null): ZoomState => {
     const pref = getPreference();
     const autoFactor = win && !win.isDestroyed() ? computeAutoZoom(availableSize(win)) : 1;
-    return { preference: pref, autoFactor, factor: pref === 'auto' ? autoFactor : pref };
+    return { preference: pref, autoFactor, factor: pref === 'auto' ? autoFactor : pref, shortcuts };
   };
 
   const apply = (win: BrowserWindow | null) => {
@@ -107,22 +137,65 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
     }
   };
 
-  const setPreference = (win: BrowserWindow | null, value: ZoomPreference): ZoomState => {
-    preference = normalizeZoomPreference(value);
+  const save = () => {
     const file = configPath();
-    if (file) {
-      const tmp = `${file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ zoom: preference }, null, 2));
-      fs.renameSync(tmp, file);
-    }
+    if (!file) return;
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ zoom: getPreference(), shortcuts }, null, 2));
+    fs.renameSync(tmp, file);
+  };
+
+  const setPreference = (win: BrowserWindow | null, value: ZoomPreference): ZoomState => {
+    getPreference(); // loads the stored shortcut setting first
+    preference = normalizeZoomPreference(value);
+    save();
     apply(win);
     return stateFor(win);
+  };
+
+  const setShortcuts = (win: BrowserWindow | null, enabled: boolean): ZoomState => {
+    getPreference();
+    shortcuts = enabled;
+    save();
+    return stateFor(win);
+  };
+
+  // Zoom in/out by one step from the factor in effect; 0 = back to automatic.
+  const zoomStep = (win: BrowserWindow, direction: 1 | -1 | 0) => {
+    if (direction === 0) {
+      setPreference(win, 'auto');
+      return;
+    }
+    setPreference(win, nextZoomStep(stateFor(win).factor, direction));
   };
 
   /** Keeps the zoom right after loads, moves to another screen and scaling changes. */
   const attach = (win: BrowserWindow) => {
     const reapply = () => apply(win);
     win.webContents.on('did-finish-load', reapply);
+
+    // App zoom by keyboard and Ctrl + mouse wheel (if switched on).
+    win.webContents.on('before-input-event', (event, input) => {
+      const direction = zoomShortcutOf(input);
+      if (direction === null) return;
+      getPreference();
+      if (!shortcuts) return;
+      event.preventDefault();
+      zoomStep(win, direction);
+    });
+    // Ctrl + mouse wheel / pinch that the page did not handle itself (the
+    // template editor and the document preview zoom only the page).
+    // One wheel notch can arrive as several events, a touchpad sends many:
+    // at most one step per WHEEL_STEP_MS.
+    let lastWheelStep = 0;
+    win.webContents.on('zoom-changed', (_event, zoomDirection) => {
+      getPreference();
+      if (!shortcuts) return;
+      const now = Date.now();
+      if (now - lastWheelStep < WHEEL_STEP_MS) return;
+      lastWheelStep = now;
+      zoomStep(win, zoomDirection === 'in' ? 1 : -1);
+    });
     let movedTimer: NodeJS.Timeout | null = null;
     const reapplySoon = () => {
       // Many 'move'/'resize' events fire while dragging; act once it settles.
@@ -146,7 +219,7 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
     });
   };
 
-  return { getState: stateFor, setPreference, apply, attach };
+  return { getState: stateFor, setPreference, setShortcuts, apply, attach };
 };
 
 export type DisplayZoom = ReturnType<typeof createDisplayZoom>;

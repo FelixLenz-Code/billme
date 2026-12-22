@@ -485,6 +485,10 @@ export const registerIpcHandlers = (
     deps.displayZoom.setPreference(getMainWindow(), preference),
   );
 
+  register(ipcMain, 'window:setZoomShortcuts', ({ enabled }) =>
+    deps.displayZoom.setShortcuts(getMainWindow(), enabled),
+  );
+
   register(ipcMain, 'window:isMaximized', () => {
     const mainWindow = getMainWindow();
     if (!mainWindow || mainWindow.isDestroyed()) {

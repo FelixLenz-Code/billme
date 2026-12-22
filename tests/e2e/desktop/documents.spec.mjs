@@ -100,6 +100,9 @@ test('document editor: the preview can be zoomed', async () => {
   await page.mouse.wheel(0, -100);
   await page.keyboard.up('Control');
   await expect(percent).toHaveText('100%');
+  // … only the page, not the whole app.
+  await page.waitForTimeout(300);
+  expect((await invokeDesktopIpc(page, 'window:getZoom')).preference).toBe('auto');
 
   // Zoomed in, the page scrolls instead of being cut off on the left.
   await percent.click();

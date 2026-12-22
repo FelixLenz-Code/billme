@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('electron', () => ({ screen: {} }));
 
-const { computeAutoZoom, computeInitialBounds, normalizeZoomPreference } = await import('./displayZoom');
+const { computeAutoZoom, computeInitialBounds, normalizeZoomPreference, nextZoomStep, zoomShortcutOf } = await import('./displayZoom');
 
 describe('computeAutoZoom', () => {
   it('keeps 100 % when the layout fits', () => {
@@ -54,5 +54,32 @@ describe('normalizeZoomPreference', () => {
     expect(normalizeZoomPreference(1.25)).toBe(1.25);
     expect(normalizeZoomPreference(5)).toBe(2);
     expect(normalizeZoomPreference(0.1)).toBe(0.5);
+  });
+});
+
+describe('zoom shortcuts', () => {
+  const key = (k: string, extra: Record<string, boolean> = {}) => ({ type: 'keyDown', key: k, control: true, ...extra });
+
+  it('recognizes Ctrl + / Ctrl − / Ctrl 0 on German and US layouts', () => {
+    expect(zoomShortcutOf(key('+'))).toBe(1);
+    expect(zoomShortcutOf(key('='))).toBe(1);
+    expect(zoomShortcutOf(key('-'))).toBe(-1);
+    expect(zoomShortcutOf(key('0'))).toBe(0);
+    expect(zoomShortcutOf({ type: 'keyDown', key: '+', meta: true })).toBe(1);
+  });
+
+  it('ignores everything else', () => {
+    expect(zoomShortcutOf({ type: 'keyDown', key: '+' })).toBeNull();
+    expect(zoomShortcutOf(key('+', { alt: true }))).toBeNull(); // AltGr combinations
+    expect(zoomShortcutOf({ ...key('+'), type: 'keyUp' })).toBeNull();
+    expect(zoomShortcutOf(key('s'))).toBeNull();
+  });
+
+  it('steps from any factor, also from the automatic one', () => {
+    expect(nextZoomStep(1, 1)).toBe(1.1);
+    expect(nextZoomStep(0.85, 1)).toBe(0.9);
+    expect(nextZoomStep(0.85, -1)).toBe(0.8);
+    expect(nextZoomStep(2, 1)).toBe(2);
+    expect(nextZoomStep(0.5, -1)).toBe(0.5);
   });
 });

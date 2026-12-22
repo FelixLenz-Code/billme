@@ -16,6 +16,9 @@ const shortcuts = [
   { keys: [mod, 'K'], description: 'Globale Suche öffnen' },
   { keys: ['Backspace'], description: 'Ausgewähltes Element löschen' },
   { keys: ['Esc'], description: 'Modal schließen / Zurück' },
+  { keys: [mod, '+'], description: 'App vergrößern (abschaltbar unter Einstellungen → System)' },
+  { keys: [mod, '−'], description: 'App verkleinern' },
+  { keys: [mod, '0'], description: 'App-Zoom automatisch' },
   { keys: ['?'], description: 'Diese Übersicht anzeigen' },
 ];
 

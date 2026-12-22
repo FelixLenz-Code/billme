@@ -50,6 +50,8 @@ const windowZoomStateSchema = z.object({
   factor: z.number(),
   // Factor 'auto' would use on the window's current screen.
   autoFactor: z.number(),
+  // Ctrl + / Ctrl − / Ctrl 0 and Ctrl + mouse wheel zoom the app.
+  shortcuts: z.boolean().default(true),
 });
 const updateStatusSchema = z.object({
   status: z.enum(['idle', 'checking', 'available', 'downloading', 'downloaded', 'error']),
@@ -825,6 +827,11 @@ export const ipcRoutes = {
   'window:setZoom': {
     channel: 'window:set-zoom',
     args: z.object({ preference: windowZoomPreferenceSchema }),
+    result: windowZoomStateSchema,
+  },
+  'window:setZoomShortcuts': {
+    channel: 'window:set-zoom-shortcuts',
+    args: z.object({ enabled: z.boolean() }),
     result: windowZoomStateSchema,
   },
 

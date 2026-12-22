@@ -80,6 +80,7 @@ let activeTemplateIds: { invoice: string | null; offer: string | null } = {
 };
 let mockIsMaximized = false;
 let mockZoomPreference: 'auto' | number = 'auto';
+let mockZoomShortcuts = true;
 type NumberReservation = {
   id: string;
   kind: DocumentNumberKind;
@@ -768,10 +769,16 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
     case 'window:isMaximized':
       return { isMaximized: mockIsMaximized } as IpcResult<K>;
     case 'window:getZoom':
-      return { preference: mockZoomPreference, factor: typeof mockZoomPreference === 'number' ? mockZoomPreference : 1, autoFactor: 1 } as IpcResult<K>;
-    case 'window:setZoom': {
-      mockZoomPreference = (args as { preference: 'auto' | number }).preference;
-      return { preference: mockZoomPreference, factor: typeof mockZoomPreference === 'number' ? mockZoomPreference : 1, autoFactor: 1 } as IpcResult<K>;
+    case 'window:setZoom':
+    case 'window:setZoomShortcuts': {
+      if (key === 'window:setZoom') mockZoomPreference = (args as { preference: 'auto' | number }).preference;
+      if (key === 'window:setZoomShortcuts') mockZoomShortcuts = (args as { enabled: boolean }).enabled;
+      return {
+        preference: mockZoomPreference,
+        factor: typeof mockZoomPreference === 'number' ? mockZoomPreference : 1,
+        autoFactor: 1,
+        shortcuts: mockZoomShortcuts,
+      } as IpcResult<K>;
     }
 
     case 'updater:getStatus':

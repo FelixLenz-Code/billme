@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { ipc } from '../ipc/client';
+import { ToggleCard } from './ToggleCard';
 
 type ZoomState = Awaited<ReturnType<typeof ipc.window.getZoom>>;
 
-const FIXED_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+// Same steps as Ctrl + / Ctrl − (electron/displayZoom.ts).
+const FIXED_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 const percent = (factor: number) => `${Math.round(factor * 100)} %`;
 
@@ -43,6 +45,15 @@ export const DisplayZoomCard: React.FC = () => {
     }
   };
 
+  const toggleShortcuts = async (enabled: boolean) => {
+    setError(null);
+    try {
+      setState(await ipc.window.setZoomShortcuts({ enabled }));
+    } catch (e) {
+      setError(`Einstellung konnte nicht gespeichert werden: ${String(e)}`);
+    }
+  };
+
   const selected = state.preference === 'auto' ? 'auto' : String(state.preference);
   const steps = FIXED_STEPS.includes(state.preference as number) || state.preference === 'auto'
     ? FIXED_STEPS
@@ -76,6 +87,18 @@ export const DisplayZoomCard: React.FC = () => {
           ))}
         </select>
       </div>
+      <ToggleCard
+        checked={state.shortcuts}
+        onChange={(enabled) => void toggleShortcuts(enabled)}
+        title="Mit Tastatur und Mausrad zoomen"
+        description={
+          <>
+            <kbd>Strg</kbd>&nbsp;+ / <kbd>Strg</kbd>&nbsp;− vergrößern bzw. verkleinern, <kbd>Strg</kbd>&nbsp;0 stellt
+            wieder auf Automatisch; ebenso <kbd>Strg</kbd>&nbsp;+&nbsp;Mausrad. Im Vorlagen-Editor und in der
+            Dokumentvorschau zoomt das Mausrad weiterhin nur die Seite.
+          </>
+        }
+      />
       {error && <p className="text-sm text-error">{error}</p>}
     </div>
   );
