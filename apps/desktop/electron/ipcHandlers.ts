@@ -489,6 +489,10 @@ export const registerIpcHandlers = (
     deps.displayZoom.setShortcuts(getMainWindow(), enabled),
   );
 
+  register(ipcMain, 'window:setPinchZoom', ({ enabled }) =>
+    deps.displayZoom.setPinch(getMainWindow(), enabled),
+  );
+
   register(ipcMain, 'window:isMaximized', () => {
     const mainWindow = getMainWindow();
     if (!mainWindow || mainWindow.isDestroyed()) {

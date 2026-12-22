@@ -45,6 +45,15 @@ export const DisplayZoomCard: React.FC = () => {
     }
   };
 
+  const togglePinch = async (enabled: boolean) => {
+    setError(null);
+    try {
+      setState(await ipc.window.setPinchZoom({ enabled }));
+    } catch (e) {
+      setError(`Einstellung konnte nicht gespeichert werden: ${String(e)}`);
+    }
+  };
+
   const toggleShortcuts = async (enabled: boolean) => {
     setError(null);
     try {
@@ -88,14 +97,20 @@ export const DisplayZoomCard: React.FC = () => {
         </select>
       </div>
       <ToggleCard
+        checked={state.pinch}
+        onChange={(enabled) => void togglePinch(enabled)}
+        title="Mit zwei Fingern heranzoomen (Touchpad)"
+        description="Wie bei einem Bild: Finger auseinanderziehen vergrößert die Stelle darunter, mit zwei Fingern verschieben, zusammenziehen zoomt wieder heraus. Das Layout bleibt dabei unverändert. Im Vorlagen-Editor und in der Dokumentvorschau zoomt die Geste nur die Seite."
+      />
+      <ToggleCard
         checked={state.shortcuts}
         onChange={(enabled) => void toggleShortcuts(enabled)}
         title="Mit Tastatur und Mausrad zoomen"
         description={
           <>
             <kbd>Strg</kbd>&nbsp;+ / <kbd>Strg</kbd>&nbsp;− vergrößern bzw. verkleinern, <kbd>Strg</kbd>&nbsp;0 stellt
-            wieder auf Automatisch; ebenso <kbd>Strg</kbd>&nbsp;+&nbsp;Mausrad. Im Vorlagen-Editor und in der
-            Dokumentvorschau zoomt das Mausrad weiterhin nur die Seite.
+            wieder auf Automatisch; ebenso <kbd>Strg</kbd>&nbsp;+&nbsp;Mausrad. Ändert die Größe der ganzen
+            Oberfläche; im Vorlagen-Editor und in der Dokumentvorschau zoomt das Mausrad nur die Seite.
           </>
         }
       />

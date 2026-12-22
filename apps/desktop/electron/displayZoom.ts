@@ -17,7 +17,12 @@ export type ZoomState = {
   autoFactor: number;
   // Ctrl + / Ctrl − / Ctrl 0 and Ctrl + mouse wheel change the zoom.
   shortcuts: boolean;
+  // Two-finger pinch on the touchpad magnifies the view like a picture.
+  pinch: boolean;
 };
+
+// Largest magnification of the pinch zoom.
+export const MAX_PINCH_ZOOM = 5;
 
 // Steps for Ctrl + / Ctrl −.
 export const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -89,6 +94,7 @@ export const computeInitialBounds = (workArea: Rectangle) => {
 export const createDisplayZoom = (getConfigDir: () => string | null) => {
   let preference: ZoomPreference | null = null;
   let shortcuts = true;
+  let pinch = true;
 
   const configPath = () => {
     const dir = getConfigDir();
@@ -104,6 +110,7 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
         const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
         preference = normalizeZoomPreference(stored?.zoom);
         shortcuts = stored?.shortcuts !== false;
+        pinch = stored?.pinch !== false;
       } catch {
         // missing or unreadable: auto
       }
@@ -126,7 +133,14 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
   const stateFor = (win: BrowserWindow | null): ZoomState => {
     const pref = getPreference();
     const autoFactor = win && !win.isDestroyed() ? computeAutoZoom(availableSize(win)) : 1;
-    return { preference: pref, autoFactor, factor: pref === 'auto' ? autoFactor : pref, shortcuts };
+    return { preference: pref, autoFactor, factor: pref === 'auto' ? autoFactor : pref, shortcuts, pinch };
+  };
+
+  // Pinch zoom (visual viewport): Electron turns it off by default (limits 1–1).
+  const applyPinch = (win: BrowserWindow | null) => {
+    if (!win || win.isDestroyed()) return;
+    getPreference();
+    void win.webContents.setVisualZoomLevelLimits(1, pinch ? MAX_PINCH_ZOOM : 1).catch(() => undefined);
   };
 
   const apply = (win: BrowserWindow | null) => {
@@ -141,7 +155,7 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
     const file = configPath();
     if (!file) return;
     const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ zoom: getPreference(), shortcuts }, null, 2));
+    fs.writeFileSync(tmp, JSON.stringify({ zoom: getPreference(), shortcuts, pinch }, null, 2));
     fs.renameSync(tmp, file);
   };
 
@@ -160,6 +174,14 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
     return stateFor(win);
   };
 
+  const setPinch = (win: BrowserWindow | null, enabled: boolean): ZoomState => {
+    getPreference();
+    pinch = enabled;
+    save();
+    applyPinch(win);
+    return stateFor(win);
+  };
+
   // Zoom in/out by one step from the factor in effect; 0 = back to automatic.
   const zoomStep = (win: BrowserWindow, direction: 1 | -1 | 0) => {
     if (direction === 0) {
@@ -173,6 +195,7 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
   const attach = (win: BrowserWindow) => {
     const reapply = () => apply(win);
     win.webContents.on('did-finish-load', reapply);
+    win.webContents.on('did-finish-load', () => applyPinch(win));
 
     // App zoom by keyboard and Ctrl + mouse wheel (if switched on).
     win.webContents.on('before-input-event', (event, input) => {
@@ -183,8 +206,9 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
       event.preventDefault();
       zoomStep(win, direction);
     });
-    // Ctrl + mouse wheel / pinch that the page did not handle itself (the
-    // template editor and the document preview zoom only the page).
+    // Ctrl + mouse wheel that the page did not handle itself (the template
+    // editor and the document preview zoom only the page). A touchpad pinch
+    // does not arrive here: it magnifies the view (pinch zoom, see applyPinch).
     // One wheel notch can arrive as several events, a touchpad sends many:
     // at most one step per WHEEL_STEP_MS.
     let lastWheelStep = 0;
@@ -219,7 +243,7 @@ export const createDisplayZoom = (getConfigDir: () => string | null) => {
     });
   };
 
-  return { getState: stateFor, setPreference, setShortcuts, apply, attach };
+  return { getState: stateFor, setPreference, setShortcuts, setPinch, apply, attach };
 };
 
 export type DisplayZoom = ReturnType<typeof createDisplayZoom>;

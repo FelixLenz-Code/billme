@@ -104,6 +104,18 @@ test('document editor: the preview can be zoomed', async () => {
   await page.waitForTimeout(300);
   expect((await invokeDesktopIpc(page, 'window:getZoom')).preference).toBe('auto');
 
+  // Touchpad pinch over the preview zooms the page, not the whole view.
+  const cdp = await page.context().newCDPSession(page);
+  const area0 = await page.getByTestId('preview-scroll').boundingBox();
+  await cdp.send('Input.synthesizePinchGesture', {
+    x: Math.round(area0.x + area0.width / 2),
+    y: Math.round(area0.y + area0.height / 2),
+    scaleFactor: 1.5,
+    gestureSourceType: 'mouse',
+  });
+  await expect.poll(async () => Number((await percent.textContent()).replace('%', ''))).toBeGreaterThan(100);
+  expect(await page.evaluate(() => window.visualViewport.scale)).toBeCloseTo(1, 2);
+
   // Zoomed in, the page scrolls instead of being cut off on the left.
   await percent.click();
   for (let i = 0; i < 5; i += 1) await toolbar.getByRole('button', { name: 'Vergrößern' }).click();

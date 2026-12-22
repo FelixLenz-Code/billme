@@ -27,7 +27,7 @@ Lokale Desktop-App (Electron + React + SQLite, für Linux als AppImage und für 
 - **Angebotsportal** (optional, selbst gehostet): Angebote online annehmen/ablehnen lassen
 - **Datenordner frei wählbar** (z. B. externe Festplatte, verschlüsselte Partition) – mit Erkennung vorhandener Datenbanken und Umzug inkl. Prüfung
 - **Verschlüsselung** von Datenbank, Backups und PDFs mit Passwort, optional als **App-Passwort** bei jedem Start (siehe unten)
-- **Bildschirmskalierung** (Windows/Linux, z. B. 125–200 %): Fenster und Oberfläche passen sich an, Zoom unter *Einstellungen → System → Darstellung* oder mit Strg +/−/0 und Strg+Mausrad (abschaltbar)
+- **Bildschirmskalierung** (Windows/Linux, z. B. 125–200 %): Fenster und Oberfläche passen sich an, Zoom unter *Einstellungen → System → Darstellung* oder mit Strg +/−/0 und Strg+Mausrad; mit zwei Fingern auf dem Touchpad wie bei einem Bild heranzoomen (beides abschaltbar)
 - **Backups**: manuell, automatisch beim Beenden, optional offsite (WebDAV/rclone); Wiederherstellung mit Inhaltsvorschau
 - **Automatische Updates** aus den Releases dieses Forks
 

@@ -81,6 +81,7 @@ let activeTemplateIds: { invoice: string | null; offer: string | null } = {
 let mockIsMaximized = false;
 let mockZoomPreference: 'auto' | number = 'auto';
 let mockZoomShortcuts = true;
+let mockPinchZoom = true;
 type NumberReservation = {
   id: string;
   kind: DocumentNumberKind;
@@ -770,14 +771,17 @@ const invoke = async <K extends IpcRouteKey>(key: K, args: IpcInput<K>): Promise
       return { isMaximized: mockIsMaximized } as IpcResult<K>;
     case 'window:getZoom':
     case 'window:setZoom':
-    case 'window:setZoomShortcuts': {
+    case 'window:setZoomShortcuts':
+    case 'window:setPinchZoom': {
       if (key === 'window:setZoom') mockZoomPreference = (args as { preference: 'auto' | number }).preference;
       if (key === 'window:setZoomShortcuts') mockZoomShortcuts = (args as { enabled: boolean }).enabled;
+      if (key === 'window:setPinchZoom') mockPinchZoom = (args as { enabled: boolean }).enabled;
       return {
         preference: mockZoomPreference,
         factor: typeof mockZoomPreference === 'number' ? mockZoomPreference : 1,
         autoFactor: 1,
         shortcuts: mockZoomShortcuts,
+        pinch: mockPinchZoom,
       } as IpcResult<K>;
     }
 

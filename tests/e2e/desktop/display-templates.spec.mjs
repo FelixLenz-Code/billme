@@ -53,7 +53,7 @@ test('zoom: fixed value applies at once, survives a restart, does not change PDF
     await expect
       .poll(() => desktop.page.evaluate(() => window.devicePixelRatio))
       .toBeCloseTo(dprBefore * 0.67, 2);
-    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toEqual({ zoom: 0.67, shortcuts: true });
+    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toEqual({ zoom: 0.67, shortcuts: true, pinch: true });
 
     // The hidden PDF window shares the page origin (and with it the zoom level):
     // the PDF must not change.
@@ -122,7 +122,52 @@ test('app zoom with Ctrl + / Ctrl − / Ctrl 0 and Ctrl + wheel, can be switched
     await send({ type: 'mouseWheel', x: 300, y: 300, deltaY: 120, wheelTicksY: 1, canScroll: true, modifiers: ['control'] });
     await page.waitForTimeout(300);
     expect((await zoom()).preference).toBe(1.1);
-    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toEqual({ zoom: 1.1, shortcuts: false });
+    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toEqual({ zoom: 1.1, shortcuts: false, pinch: true });
+  } finally {
+    await desktop.close();
+  }
+});
+
+test('touchpad pinch magnifies the view like a picture, can be switched off', async () => {
+  const configDir = makeTmpDir('billme-e2e-pinch-');
+  const desktop = await launchDesktopApp({ userDataDir: configDir });
+  try {
+    const { page } = desktop;
+    await seedDesktopData(page);
+    await page.goto(appUrl(desktop.baseUrl, '/'));
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /Umsatz/ }).first()).toBeVisible();
+    const cdp = await page.context().newCDPSession(page);
+    const pinch = (scaleFactor) =>
+      cdp.send('Input.synthesizePinchGesture', { x: 600, y: 400, scaleFactor, gestureSourceType: 'mouse' });
+    const view = () =>
+      page.evaluate(() => ({ scale: window.visualViewport.scale, left: window.visualViewport.offsetLeft, top: window.visualViewport.offsetTop }));
+    const appZoomBefore = await invokeDesktopIpc(page, 'window:getZoom');
+    expect(appZoomBefore.pinch).toBe(true);
+
+    // Spread the fingers: the spot under them is magnified.
+    await pinch(2.5);
+    await expect.poll(async () => (await view()).scale).toBeCloseTo(2.5, 1);
+    const zoomed = await view();
+    expect(zoomed.left).toBeGreaterThan(0);
+    expect(zoomed.top).toBeGreaterThan(0);
+    // The layout zoom of the app is untouched.
+    expect(await invokeDesktopIpc(page, 'window:getZoom')).toEqual(appZoomBefore);
+
+    // Pinch out: back to the full view.
+    await pinch(0.2);
+    await expect.poll(async () => (await view()).scale).toBeCloseTo(1, 2);
+
+    // Switched off: the gesture does nothing.
+    await openSettingsTab(page, desktop.baseUrl, 'System');
+    const toggle = page.getByRole('switch', { name: /Mit zwei Fingern heranzoomen/ });
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await pinch(2.5);
+    await page.waitForTimeout(300);
+    expect((await view()).scale).toBeCloseTo(1, 2);
+    expect(JSON.parse(fs.readFileSync(path.join(configDir, 'display.json'), 'utf8'))).toMatchObject({ pinch: false });
   } finally {
     await desktop.close();
   }
